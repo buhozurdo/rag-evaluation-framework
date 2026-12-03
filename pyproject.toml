@@ -8,6 +8,8 @@ name = "rag-evaluation-framework"
 version = "0.1.0"
 description = "A modular Python framework for evaluating, benchmarking, and regression-testing Retrieval-Augmented Generation systems."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 
 authors = [

@@ -1,0 +1,144 @@
+"""Tests for Evaluator orchestration and CI/CD quality gates."""
+
+from __future__ import annotations
+
+import pytest
+
+from rag_evaluation.evaluator import Evaluator
+from rag_evaluation.gates import QualityGate, evaluate_gates
+from rag_evaluation.llm import CallableJudge
+from rag_evaluation.models import DatasetCase, GoldenDataset, RAGResponse
+
+
+def _sample_dataset() -> GoldenDataset:
+    return GoldenDataset(
+        name="rag-smoke",
+        version="0.1.0",
+        cases=[
+            DatasetCase(
+                id="q1",
+                query="What is the SLA?",
+                expected_doc_ids=["doc-sla"],
+            ),
+            DatasetCase(
+                id="q2",
+                query="How to rotate keys?",
+                relevance_scores={"doc-keys": 2.0, "doc-iam": 1.0},
+            ),
+        ],
+    )
+
+
+def test_evaluator_with_responses_and_judge() -> None:
+    dataset = _sample_dataset()
+    responses = [
+        RAGResponse(
+            case_id="q1",
+            retrieved_doc_ids=["doc-sla", "doc-other"],
+            contexts=["The uptime SLA is 99.9%."],
+            answer="The SLA is 99.9%.",
+            latency_ms=120.0,
+        ),
+        RAGResponse(
+            case_id="q2",
+            retrieved_doc_ids=["doc-keys", "doc-iam"],
+            contexts=["Rotate API keys in Settings."],
+            answer="Rotate keys in Settings.",
+            latency_ms=80.0,
+        ),
+    ]
+    judge = CallableJudge(lambda _prompt: '{"score": 0.95, "reason": "ok"}')
+    evaluator = Evaluator(k_values=(2,), judge=judge)
+    report = evaluator.evaluate(dataset, responses, run_id="run-1")
+
+    assert report.run_id == "run-1"
+    assert report.summary["recall@2"] == pytest.approx(1.0)
+    assert report.summary["precision@2"] == pytest.approx(0.75)
+    assert report.summary["ndcg@2"] == pytest.approx(1.0)
+    assert report.summary["mrr"] == pytest.approx(1.0)
+    assert report.summary["faithfulness"] == pytest.approx(0.95)
+    assert report.summary["answer_relevancy"] == pytest.approx(0.95)
+    assert report.metadata["avg_latency_ms"] == pytest.approx(100.0)
+
+
+def test_evaluator_with_pipeline_callable_and_validation_errors() -> None:
+    dataset = _sample_dataset()
+
+    def pipeline(case: DatasetCase) -> RAGResponse:
+        return RAGResponse(case_id=case.id, retrieved_doc_ids=["doc-sla"])
+
+    report = Evaluator(k_values=(1,)).evaluate(dataset, pipeline)
+    assert report.summary["recall@1"] == pytest.approx(0.5)
+
+    with pytest.raises(ValueError, match="Missing responses"):
+        Evaluator().evaluate(dataset, [RAGResponse(case_id="q1")])
+
+    with pytest.raises(ValueError, match="Duplicate response"):
+        Evaluator().evaluate(
+            dataset,
+            [RAGResponse(case_id="q1"), RAGResponse(case_id="q1")],
+        )
+
+
+def test_quality_gates_pass_and_detect_regressions() -> None:
+    dataset = _sample_dataset()
+    baseline_responses = [
+        RAGResponse(case_id="q1", retrieved_doc_ids=["doc-sla"]),
+        RAGResponse(case_id="q2", retrieved_doc_ids=["doc-keys", "doc-iam"]),
+    ]
+    degraded_responses = [
+        RAGResponse(case_id="q1", retrieved_doc_ids=["doc-none"]),
+        RAGResponse(case_id="q2", retrieved_doc_ids=["doc-iam"]),
+    ]
+
+    evaluator = Evaluator(k_values=(2,))
+    baseline = evaluator.evaluate(dataset, baseline_responses, run_id="base")
+    degraded = evaluator.evaluate(dataset, degraded_responses, run_id="curr")
+
+    gates = [
+        QualityGate(metric="recall@2", min_score=0.8, max_regression=0.05),
+        QualityGate(metric="mrr", min_score=0.5),
+    ]
+
+    passing = evaluate_gates(baseline, gates, baseline=baseline)
+    assert passing.passed is True
+    assert "PASSED" in passing.summary_text()
+
+    failing = evaluate_gates(degraded, gates, baseline=baseline)
+    assert failing.passed is False
+    assert "FAILED" in failing.summary_text()
+    assert failing.deltas["recall@2"] < 0
+    assert len(failing.gates[0].reasons) == 2
+
+    missing_baseline = evaluate_gates(baseline, gates)
+    assert missing_baseline.passed is False
+    assert "Baseline report required" in missing_baseline.gates[0].reasons[0]
+
+    missing_metric = evaluate_gates(
+        baseline,
+        [QualityGate(metric="faithfulness", min_score=0.8, max_regression=0.05)],
+        baseline=baseline,
+    )
+    assert missing_metric.passed is False
+    assert "missing from current" in missing_metric.gates[0].reasons[0]
+
+    empty_baseline = baseline.model_copy(update={"summary": {"mrr": 1.0}})
+    missing_in_baseline = evaluate_gates(
+        baseline,
+        [QualityGate(metric="recall@2", max_regression=0.05)],
+        baseline=empty_baseline,
+    )
+    assert missing_in_baseline.passed is False
+    assert "missing from baseline" in missing_in_baseline.gates[0].reasons[0]
+
+
+def test_quality_gate_and_evaluator_validation() -> None:
+    with pytest.raises(ValueError, match="must define min_score or max_regression"):
+        QualityGate(metric="mrr")
+
+    with pytest.raises(ValueError, match="positive integers"):
+        Evaluator(k_values=(0,))
+
+    dataset = _sample_dataset()
+    with pytest.raises(ValueError, match="expected 'q1'"):
+        Evaluator().evaluate(dataset, lambda _case: RAGResponse(case_id="wrong"))

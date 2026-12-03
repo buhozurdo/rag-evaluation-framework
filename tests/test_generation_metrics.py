@@ -1,0 +1,91 @@
+"""Tests for LLM judges and generation evaluation metrics."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from rag_evaluation.llm import AnthropicJudge, CallableJudge, OpenAIJudge
+from rag_evaluation.metrics.generation import answer_relevancy, faithfulness, parse_judge_json
+
+
+def test_parse_judge_json_handles_fences_prose_and_clamping() -> None:
+    score, reason = parse_judge_json('```json\n{"score": 1.2, "reason": "Great"}\n```')
+    assert score == 1.0
+    assert reason == "Great"
+
+    score2, reason2 = parse_judge_json('Here is the result: {"score": -0.25}')
+    assert score2 == 0.0
+    assert reason2 == ""
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json at all",
+        '{"reason": "missing score"}',
+        '{"score": true}',
+        '{"score": "high"}',
+    ],
+)
+def test_parse_judge_json_rejects_invalid_payloads(raw: str) -> None:
+    with pytest.raises(ValueError):
+        parse_judge_json(raw)
+
+
+def test_faithfulness_and_answer_relevancy_short_circuit_empty_inputs() -> None:
+    calls = 0
+
+    def fail_if_called(_: str) -> str:
+        nonlocal calls
+        calls += 1
+        return '{"score": 1.0}'
+
+    judge = CallableJudge(fail_if_called)
+
+    assert faithfulness("", ["ctx"], judge).score == 0.0
+    assert faithfulness("Some answer", ["   "], judge).score == 0.0
+    assert answer_relevancy("Query?", "   ", judge).score == 0.0
+    assert calls == 0
+
+
+def test_faithfulness_and_answer_relevancy_invoke_judge() -> None:
+    prompts: list[str] = []
+
+    def fake_llm(prompt: str) -> str:
+        prompts.append(prompt)
+        if "faithfulness" in prompt:
+            return '{"score": 0.9, "reason": "Supported by context."}'
+        return '{"score": 0.85, "reason": "Directly answers query."}'
+
+    judge = CallableJudge(fake_llm)
+    faith = faithfulness("RAG uses retrieval.", ["RAG combines retrieval and generation."], judge)
+    rel = answer_relevancy("What is RAG?", "RAG uses retrieval.", judge)
+
+    assert faith.score == pytest.approx(0.9)
+    assert faith.reason == "Supported by context."
+    assert rel.score == pytest.approx(0.85)
+    assert len(prompts) == 2
+
+
+def test_openai_and_anthropic_judges_with_mock_clients() -> None:
+    openai_client = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=lambda **_kwargs: SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content='{"score": 0.8}'))]
+                )
+            )
+        )
+    )
+    anthropic_client = SimpleNamespace(
+        messages=SimpleNamespace(
+            create=lambda **_kwargs: SimpleNamespace(
+                content=[SimpleNamespace(type="text", text='{"score": 0.75}')]
+            )
+        )
+    )
+
+    assert OpenAIJudge(client=openai_client).complete("hi") == '{"score": 0.8}'
+    assert AnthropicJudge(client=anthropic_client).complete("hi") == '{"score": 0.75}'

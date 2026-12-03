@@ -1,6 +1,6 @@
 name: Run tests and upload coverage
 
-on: 
+on:
   push:
     branches: [main, dev]
   pull_request:
@@ -29,24 +29,32 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
-          pip install --only-binary=:all: fastapi==0.115.8 httpx==0.28.1 mcp==2.3.0 numpy==2.3.2 pgvector==0.3.6 pydantic==2.12.0 pydantic-settings==2.7.1 pytest==8.3.4 pytest-asyncio==0.25.3 pytest-cov==6.0.0 typing-extensions==4.14.1 uvicorn==0.34.0
-          pip install --only-binary=:all: --no-deps -e .
+          pip install --upgrade pip
+          pip install -e ".[dev,yaml]"
+
+      - name: Lint and type-check
+        run: |
+          ruff check src tests examples
+          mypy src
 
       - name: Run tests
-        run: python -m pytest tests/ --cov=eval_framework --cov-branch --cov-report=xml
+        run: python -m pytest tests/ --cov=rag_evaluation --cov-branch --cov-report=xml --junitxml=junit.xml
 
-      - name: Upload results to Codecov
+      - name: Upload coverage to Codecov
         if: matrix.python-version == '3.11'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v5.4.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           slug: buhozurdo/rag-evaluation-framework
+          files: coverage.xml
 
       - name: Upload test results to Codecov
         if: matrix.python-version == '3.11' && !cancelled()
         uses: codecov/test-results-action@0fa95f0e1eeaafde2c782583b36b28ad0d8c77d3 # v1.4.2
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          files: junit.xml

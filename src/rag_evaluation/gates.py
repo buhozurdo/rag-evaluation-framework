@@ -1,0 +1,122 @@
+"""Regression testing and CI/CD quality gates."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from pydantic import BaseModel, Field, model_validator
+
+from rag_evaluation.models import EvaluationReport
+
+
+class QualityGate(BaseModel):
+    """Threshold and regression policy for a single evaluation metric."""
+
+    metric: str = Field(min_length=1)
+    min_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    max_regression: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _require_at_least_one_check(self) -> QualityGate:
+        if self.min_score is None and self.max_regression is None:
+            raise ValueError(
+                f"QualityGate for '{self.metric}' must define min_score or max_regression."
+            )
+        return self
+
+
+class GateResult(BaseModel):
+    """Evaluation outcome for a single quality gate."""
+
+    metric: str
+    passed: bool
+    current_score: float | None = None
+    baseline_score: float | None = None
+    delta: float | None = None
+    reasons: list[str] = Field(default_factory=list)
+
+
+class RegressionReport(BaseModel):
+    """Aggregated quality gate and baseline comparison report."""
+
+    passed: bool
+    gates: list[GateResult] = Field(default_factory=list)
+    deltas: dict[str, float] = Field(default_factory=dict)
+
+    def summary_text(self) -> str:
+        """Render a concise human-readable report suitable for CI logs."""
+        status = "PASSED" if self.passed else "FAILED"
+        lines = [f"Quality Gates: {status}"]
+        for gate in self.gates:
+            tag = "PASS" if gate.passed else "FAIL"
+            score_str = f"{gate.current_score:.4f}" if gate.current_score is not None else "missing"
+            if gate.delta is not None:
+                line = f"  [{tag}] {gate.metric}: {score_str} (delta {gate.delta:+.4f})"
+            else:
+                line = f"  [{tag}] {gate.metric}: {score_str}"
+            if gate.reasons:
+                line += f" -> {'; '.join(gate.reasons)}"
+            lines.append(line)
+        return "\n".join(lines)
+
+
+def evaluate_gates(
+    current: EvaluationReport,
+    gates: Sequence[QualityGate],
+    baseline: EvaluationReport | None = None,
+) -> RegressionReport:
+    """Validate ``current`` against configured quality gates and optional ``baseline``."""
+    deltas: dict[str, float] = {}
+    if baseline is not None:
+        for metric, curr_val in current.summary.items():
+            if metric in baseline.summary:
+                deltas[metric] = curr_val - baseline.summary[metric]
+
+    results: list[GateResult] = []
+    for gate in gates:
+        reasons: list[str] = []
+        current_score = current.summary.get(gate.metric)
+        baseline_score = baseline.summary.get(gate.metric) if baseline is not None else None
+        delta = (
+            current_score - baseline_score
+            if current_score is not None and baseline_score is not None
+            else None
+        )
+
+        if current_score is None:
+            reasons.append(f"Metric '{gate.metric}' missing from current evaluation summary.")
+        else:
+            if gate.min_score is not None and current_score < gate.min_score:
+                reasons.append(
+                    f"Score {current_score:.4f} is below minimum threshold {gate.min_score:.4f}."
+                )
+            if gate.max_regression is not None:
+                if baseline is None:
+                    reasons.append(
+                        f"Baseline report required to check max_regression for '{gate.metric}'."
+                    )
+                elif baseline_score is None:
+                    reasons.append(
+                        f"Metric '{gate.metric}' missing from baseline evaluation summary."
+                    )
+                elif delta is not None and delta < -gate.max_regression:
+                    reasons.append(
+                        f"Regression {delta:+.4f} exceeds allowed drop -{gate.max_regression:.4f}."
+                    )
+
+        results.append(
+            GateResult(
+                metric=gate.metric,
+                passed=not reasons,
+                current_score=current_score,
+                baseline_score=baseline_score,
+                delta=delta,
+                reasons=reasons,
+            )
+        )
+
+    return RegressionReport(
+        passed=all(result.passed for result in results),
+        gates=results,
+        deltas=deltas,
+    )
