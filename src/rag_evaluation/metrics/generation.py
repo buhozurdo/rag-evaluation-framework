@@ -1,4 +1,4 @@
-"""LLM-based generation evaluation metrics (Faithfulness and Answer Relevancy)."""
+"""LLM-based generation evaluation metrics (faithfulness, relevancy, correctness, context)."""
 
 from __future__ import annotations
 
@@ -86,6 +86,27 @@ def _prepare_answer_relevancy(query: str, answer: str) -> MetricResult | str:
     )
 
 
+def _prepare_answer_correctness(
+    query: str, answer: str, reference_answer: str
+) -> MetricResult | str:
+    if not answer.strip():
+        return MetricResult(name="answer_correctness", score=0.0, reason="Empty answer.")
+    if not reference_answer.strip():
+        raise ValueError("answer_correctness requires a non-empty reference_answer.")
+    return (
+        "You are evaluating RAG answer correctness.\n"
+        "Compare the Answer with the Reference Answer for the given Query. Score from 0.0 "
+        "to 1.0 how factually correct and complete the Answer is with respect to the "
+        "Reference (1.0 = every key fact matches with no contradictions, 0.0 = wrong or "
+        "contradictory). Penalize missing key facts and claims that contradict the Reference; "
+        "ignore differences in wording or style.\n"
+        'Respond strictly with JSON: {"score": <float>, "reason": "<brief explanation>"}.\n\n'
+        f"Query:\n{query}\n\n"
+        f"Reference Answer:\n{reference_answer}\n\n"
+        f"Answer:\n{answer}"
+    )
+
+
 def faithfulness(
     answer: str,
     contexts: Sequence[str],
@@ -132,3 +153,33 @@ async def aanswer_relevancy(
     if isinstance(prepared, MetricResult):
         return prepared
     return _build_metric_result("answer_relevancy", await judge.acomplete(prepared))
+
+
+def answer_correctness(
+    query: str,
+    answer: str,
+    reference_answer: str,
+    judge: LLMJudge,
+) -> MetricResult:
+    """Measure factual agreement of ``answer`` with ``reference_answer`` (0.0 to 1.0).
+
+    Raises:
+        ValueError: If ``reference_answer`` is empty.
+    """
+    prepared = _prepare_answer_correctness(query, answer, reference_answer)
+    if isinstance(prepared, MetricResult):
+        return prepared
+    return _build_metric_result("answer_correctness", judge.complete(prepared))
+
+
+async def aanswer_correctness(
+    query: str,
+    answer: str,
+    reference_answer: str,
+    judge: AsyncLLMJudge,
+) -> MetricResult:
+    """Asynchronously measure factual agreement of ``answer`` with ``reference_answer``."""
+    prepared = _prepare_answer_correctness(query, answer, reference_answer)
+    if isinstance(prepared, MetricResult):
+        return prepared
+    return _build_metric_result("answer_correctness", await judge.acomplete(prepared))
