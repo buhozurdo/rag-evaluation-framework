@@ -169,3 +169,14 @@ def test_callable_metric_sync_function_works_with_ascore() -> None:
     evaluator = Evaluator(k_values=(1,), metrics=[metric])
     report = asyncio.run(evaluator.aevaluate(_dataset(), _responses()))
     assert report.summary["sync_fn"] == pytest.approx(0.3)
+
+
+def test_callable_metric_awaitable_without_close_rejected_by_sync_path() -> None:
+    class PlainAwaitable:
+        def __await__(self):  # type: ignore[no-untyped-def]
+            yield from ()
+            return 0.5
+
+    metric = CallableMetric("plain", lambda c, r: PlainAwaitable())  # type: ignore[arg-type,return-value]
+    with pytest.raises(TypeError, match="async function"):
+        Evaluator(k_values=(1,), metrics=[metric]).evaluate(_dataset(), _responses())
