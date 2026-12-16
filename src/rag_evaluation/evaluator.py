@@ -1,34 +1,54 @@
-"""Evaluation runner orchestrating retrieval and generation metrics."""
+"""Evaluation runner orchestrating sync and async retrieval/generation metrics."""
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import uuid4
 
-from rag_evaluation.llm import LLMJudge
-from rag_evaluation.metrics.generation import answer_relevancy, faithfulness
+from rag_evaluation.llm import AsyncLLMJudge, LLMJudge
+from rag_evaluation.metrics.generation import (
+    aanswer_correctness,
+    aanswer_relevancy,
+    acontext_precision,
+    acontext_recall,
+    afaithfulness,
+    answer_correctness,
+    answer_relevancy,
+    context_precision,
+    context_recall,
+    faithfulness,
+)
 from rag_evaluation.metrics.retrieval import mrr, ndcg_at_k, precision_at_k, recall_at_k
 from rag_evaluation.models import (
     CaseEvaluation,
     DatasetCase,
     EvaluationReport,
     GoldenDataset,
+    MetricResult,
     RAGResponse,
 )
 
 
 class Evaluator:
-    """Runs deterministic retrieval and optional LLM generation evaluations."""
+    """Runs deterministic retrieval and optional LLM generation evaluations.
+
+    When a judge is configured, every case is scored for ``faithfulness`` and
+    ``answer_relevancy``. Cases that carry a ``reference_answer`` are also scored for
+    ``answer_correctness``, ``context_precision`` and ``context_recall`` unless
+    ``include_reference_metrics`` is ``False``.
+    """
 
     def __init__(
         self,
         *,
         k_values: Sequence[int] = (5,),
-        judge: LLMJudge | None = None,
+        judge: LLMJudge | AsyncLLMJudge | None = None,
         include_mrr: bool = True,
         include_ndcg: bool = True,
+        include_reference_metrics: bool = True,
     ) -> None:
         deduped_ks = tuple(dict.fromkeys(k_values))
         if not deduped_ks or any(k <= 0 for k in deduped_ks):
@@ -37,6 +57,7 @@ class Evaluator:
         self.judge = judge
         self.include_mrr = include_mrr
         self.include_ndcg = include_ndcg
+        self.include_reference_metrics = include_reference_metrics
 
     def evaluate(
         self,
@@ -46,62 +67,183 @@ class Evaluator:
         run_id: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> EvaluationReport:
-        """Evaluate a RAG pipeline callable or pre-collected responses on ``dataset``."""
+        """Evaluate a sync RAG pipeline callable or pre-collected responses on ``dataset``."""
+        if self.judge is not None and not isinstance(self.judge, LLMJudge):
+            raise TypeError(
+                "Configured judge does not implement synchronous complete(); use aevaluate()."
+            )
+
         response_map = self._resolve_responses(dataset, responses_or_pipeline)
-
         case_results: list[CaseEvaluation] = []
-        metric_buckets: dict[str, list[float]] = defaultdict(list)
-        latencies: list[float] = []
-
         for case in dataset.cases:
             response = response_map[case.id]
-            metrics: dict[str, float] = {}
-            details: dict[str, Any] = {}
-
-            relevant_ids = list(
-                dict.fromkeys(
-                    [
-                        *case.expected_doc_ids,
-                        *(doc_id for doc_id, score in case.relevance_scores.items() if score > 0.0),
-                    ]
-                )
-            )
-            if relevant_ids:
-                for k in self.k_values:
-                    metrics[f"recall@{k}"] = recall_at_k(
-                        response.retrieved_doc_ids, relevant_ids, k=k
-                    )
-                    metrics[f"precision@{k}"] = precision_at_k(
-                        response.retrieved_doc_ids, relevant_ids, k=k
-                    )
-                    if self.include_ndcg:
-                        metrics[f"ndcg@{k}"] = ndcg_at_k(
-                            response.retrieved_doc_ids,
-                            relevant_ids,
-                            k=k,
-                            relevance_scores=case.relevance_scores or None,
-                        )
-                if self.include_mrr:
-                    metrics["mrr"] = mrr(response.retrieved_doc_ids, relevant_ids)
-
-            if self.judge is not None:
-                faith = faithfulness(response.answer, response.contexts, self.judge)
-                relevancy = answer_relevancy(case.query, response.answer, self.judge)
-                metrics["faithfulness"] = faith.score
-                metrics["answer_relevancy"] = relevancy.score
-                details["faithfulness_reason"] = faith.reason
-                details["answer_relevancy_reason"] = relevancy.reason
-
+            metrics, details = self._score_retrieval(case, response)
+            if self.judge is not None and isinstance(self.judge, LLMJudge):
+                generation = self._score_generation(case, response, self.judge)
+                self._record_generation_metrics(metrics, details, generation)
             if response.latency_ms is not None:
                 details["latency_ms"] = response.latency_ms
-                latencies.append(response.latency_ms)
+            case_results.append(CaseEvaluation(case_id=case.id, metrics=metrics, details=details))
 
-            for name, value in metrics.items():
-                metric_buckets[name].append(value)
+        return self._build_report(dataset, case_results, run_id=run_id, metadata=metadata)
 
-            case_results.append(
-                CaseEvaluation(case_id=case.id, metrics=metrics, details=details)
+    async def aevaluate(
+        self,
+        dataset: GoldenDataset,
+        responses_or_pipeline: (
+            Sequence[RAGResponse]
+            | Callable[[DatasetCase], RAGResponse | Awaitable[RAGResponse]]
+        ),
+        *,
+        run_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        max_concurrency: int = 10,
+    ) -> EvaluationReport:
+        """Asynchronously evaluate a sync/async pipeline or responses with bounded concurrency."""
+        if max_concurrency <= 0:
+            raise ValueError(f"max_concurrency must be a positive integer, got {max_concurrency}.")
+
+        precollected = (
+            self._index_responses(dataset, responses_or_pipeline)
+            if isinstance(responses_or_pipeline, Sequence)
+            else None
+        )
+        semaphore = asyncio.Semaphore(max_concurrency)
+
+        async def _evaluate_case(case: DatasetCase) -> CaseEvaluation:
+            async with semaphore:
+                if precollected is not None:
+                    response = precollected[case.id]
+                else:
+                    assert not isinstance(responses_or_pipeline, Sequence)
+                    raw_response = responses_or_pipeline(case)
+                    if isinstance(raw_response, RAGResponse):
+                        response = raw_response
+                    else:
+                        response = await raw_response
+                    if response.case_id != case.id:
+                        raise ValueError(
+                            f"Pipeline returned case_id '{response.case_id}', "
+                            f"expected '{case.id}'."
+                        )
+
+                metrics, details = self._score_retrieval(case, response)
+                if self.judge is not None:
+                    generation = await self._ascore_generation(case, response, self.judge)
+                    self._record_generation_metrics(metrics, details, generation)
+                if response.latency_ms is not None:
+                    details["latency_ms"] = response.latency_ms
+                return CaseEvaluation(case_id=case.id, metrics=metrics, details=details)
+
+        case_results = list(await asyncio.gather(*(_evaluate_case(c) for c in dataset.cases)))
+        return self._build_report(dataset, case_results, run_id=run_id, metadata=metadata)
+
+    def _score_retrieval(
+        self, case: DatasetCase, response: RAGResponse
+    ) -> tuple[dict[str, float], dict[str, Any]]:
+        metrics: dict[str, float] = {}
+        details: dict[str, Any] = {}
+        relevant_ids = list(
+            dict.fromkeys(
+                [
+                    *case.expected_doc_ids,
+                    *(doc_id for doc_id, score in case.relevance_scores.items() if score > 0.0),
+                ]
             )
+        )
+        if relevant_ids:
+            for k in self.k_values:
+                metrics[f"recall@{k}"] = recall_at_k(
+                    response.retrieved_doc_ids, relevant_ids, k=k
+                )
+                metrics[f"precision@{k}"] = precision_at_k(
+                    response.retrieved_doc_ids, relevant_ids, k=k
+                )
+                if self.include_ndcg:
+                    metrics[f"ndcg@{k}"] = ndcg_at_k(
+                        response.retrieved_doc_ids,
+                        relevant_ids,
+                        k=k,
+                        relevance_scores=case.relevance_scores or None,
+                    )
+            if self.include_mrr:
+                metrics["mrr"] = mrr(response.retrieved_doc_ids, relevant_ids)
+        return metrics, details
+
+    def _reference_answer(self, case: DatasetCase) -> str | None:
+        if not self.include_reference_metrics or case.reference_answer is None:
+            return None
+        return case.reference_answer if case.reference_answer.strip() else None
+
+    def _score_generation(
+        self, case: DatasetCase, response: RAGResponse, judge: LLMJudge
+    ) -> dict[str, MetricResult]:
+        results = {
+            "faithfulness": faithfulness(response.answer, response.contexts, judge),
+            "answer_relevancy": answer_relevancy(case.query, response.answer, judge),
+        }
+        reference = self._reference_answer(case)
+        if reference is not None:
+            results["answer_correctness"] = answer_correctness(
+                case.query, response.answer, reference, judge
+            )
+            results["context_precision"] = context_precision(
+                case.query, response.contexts, reference, judge
+            )
+            results["context_recall"] = context_recall(response.contexts, reference, judge)
+        return results
+
+    async def _ascore_generation(
+        self,
+        case: DatasetCase,
+        response: RAGResponse,
+        judge: LLMJudge | AsyncLLMJudge,
+    ) -> dict[str, MetricResult]:
+        if not isinstance(judge, AsyncLLMJudge):
+            return await asyncio.to_thread(self._score_generation, case, response, judge)
+
+        jobs: dict[str, Awaitable[MetricResult]] = {
+            "faithfulness": afaithfulness(response.answer, response.contexts, judge),
+            "answer_relevancy": aanswer_relevancy(case.query, response.answer, judge),
+        }
+        reference = self._reference_answer(case)
+        if reference is not None:
+            jobs["answer_correctness"] = aanswer_correctness(
+                case.query, response.answer, reference, judge
+            )
+            jobs["context_precision"] = acontext_precision(
+                case.query, response.contexts, reference, judge
+            )
+            jobs["context_recall"] = acontext_recall(response.contexts, reference, judge)
+        scored = await asyncio.gather(*jobs.values())
+        return dict(zip(jobs, scored, strict=True))
+
+    @staticmethod
+    def _record_generation_metrics(
+        metrics: dict[str, float],
+        details: dict[str, Any],
+        results: dict[str, MetricResult],
+    ) -> None:
+        for name, result in results.items():
+            metrics[name] = result.score
+            details[f"{name}_reason"] = result.reason
+
+    @staticmethod
+    def _build_report(
+        dataset: GoldenDataset,
+        case_results: list[CaseEvaluation],
+        *,
+        run_id: str | None,
+        metadata: dict[str, Any] | None,
+    ) -> EvaluationReport:
+        metric_buckets: dict[str, list[float]] = defaultdict(list)
+        latencies: list[float] = []
+        for case_eval in case_results:
+            for name, value in case_eval.metrics.items():
+                metric_buckets[name].append(value)
+            latency = case_eval.details.get("latency_ms")
+            if isinstance(latency, int | float):
+                latencies.append(float(latency))
 
         summary = {
             name: sum(values) / len(values)
@@ -121,24 +263,32 @@ class Evaluator:
             metadata=report_metadata,
         )
 
-    @staticmethod
+    @classmethod
     def _resolve_responses(
+        cls,
         dataset: GoldenDataset,
         responses_or_pipeline: Sequence[RAGResponse] | Callable[[DatasetCase], RAGResponse],
     ) -> dict[str, RAGResponse]:
-        if callable(responses_or_pipeline):
-            resolved: dict[str, RAGResponse] = {}
-            for case in dataset.cases:
-                response = responses_or_pipeline(case)
-                if response.case_id != case.id:
-                    raise ValueError(
-                        f"Pipeline returned case_id '{response.case_id}', expected '{case.id}'."
-                    )
-                resolved[case.id] = response
-            return resolved
+        if isinstance(responses_or_pipeline, Sequence):
+            return cls._index_responses(dataset, responses_or_pipeline)
 
+        resolved: dict[str, RAGResponse] = {}
+        for case in dataset.cases:
+            response = responses_or_pipeline(case)
+            if response.case_id != case.id:
+                raise ValueError(
+                    f"Pipeline returned case_id '{response.case_id}', expected '{case.id}'."
+                )
+            resolved[case.id] = response
+        return resolved
+
+    @staticmethod
+    def _index_responses(
+        dataset: GoldenDataset,
+        responses: Sequence[RAGResponse],
+    ) -> dict[str, RAGResponse]:
         by_id: dict[str, RAGResponse] = {}
-        for response in responses_or_pipeline:
+        for response in responses:
             if response.case_id in by_id:
                 raise ValueError(f"Duplicate response for case_id '{response.case_id}'.")
             by_id[response.case_id] = response

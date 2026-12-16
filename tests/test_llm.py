@@ -1,0 +1,126 @@
+"""Tests for LLM judge protocols, SDK loading and adapter edge cases."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import sys
+from types import ModuleType, SimpleNamespace
+from typing import Any
+
+import pytest
+
+from rag_evaluation.llm import (
+    AnthropicJudge,
+    AsyncLLMJudge,
+    CallableJudge,
+    LLMJudge,
+    OpenAIJudge,
+)
+
+
+def _openai_response(text: str | None) -> SimpleNamespace:
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))])
+
+
+def _anthropic_response(text: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        content=[
+            SimpleNamespace(type="tool_use"),
+            SimpleNamespace(type="text", text=text),
+        ]
+    )
+
+
+def _fake_openai_module() -> ModuleType:
+    module = ModuleType("openai")
+
+    class OpenAI:
+        def __init__(self) -> None:
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(create=lambda **_kw: _openai_response("sync-oa"))
+            )
+
+    class AsyncOpenAI:
+        def __init__(self) -> None:
+            async def create(**_kw: Any) -> SimpleNamespace:
+                return _openai_response(None)
+
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
+
+    module.OpenAI = OpenAI  # type: ignore[attr-defined]
+    module.AsyncOpenAI = AsyncOpenAI  # type: ignore[attr-defined]
+    return module
+
+
+def _fake_anthropic_module() -> ModuleType:
+    module = ModuleType("anthropic")
+
+    class Anthropic:
+        def __init__(self) -> None:
+            self.messages = SimpleNamespace(create=lambda **_kw: _anthropic_response("sync-an"))
+
+    class AsyncAnthropic:
+        def __init__(self) -> None:
+            async def create(**_kw: Any) -> SimpleNamespace:
+                return _anthropic_response("async-an")
+
+            self.messages = SimpleNamespace(create=create)
+
+    module.Anthropic = Anthropic  # type: ignore[attr-defined]
+    module.AsyncAnthropic = AsyncAnthropic  # type: ignore[attr-defined]
+    return module
+
+
+def test_protocol_stubs_return_none_and_runtime_checks() -> None:
+    dummy = SimpleNamespace()
+    assert LLMJudge.complete(dummy, "p") is None  # type: ignore[arg-type,func-returns-value]
+    assert asyncio.run(AsyncLLMJudge.acomplete(dummy, "p")) is None  # type: ignore[arg-type]
+    assert isinstance(CallableJudge(lambda p: p), LLMJudge)
+    assert not isinstance(dummy, AsyncLLMJudge)
+
+
+def test_callable_judge_rejects_non_string_without_close_and_accepts_sync_in_async() -> None:
+    judge = CallableJudge(lambda _p: object())  # type: ignore[arg-type,return-value]
+    with pytest.raises(TypeError, match="async callable"):
+        judge.complete("p")
+
+    sync_judge = CallableJudge(lambda p: f"echo:{p}")
+    assert asyncio.run(sync_judge.acomplete("hi")) == "echo:hi"
+
+
+def test_missing_sdk_raises_helpful_import_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_import = importlib.import_module
+
+    def fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name in {"openai", "anthropic"}:
+            raise ModuleNotFoundError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+    with pytest.raises(ImportError, match=r"rag-evaluation-framework\[openai\]"):
+        OpenAIJudge()
+    with pytest.raises(ImportError, match=r"rag-evaluation-framework\[anthropic\]"):
+        AnthropicJudge()
+
+
+def test_openai_judge_lazily_creates_sdk_clients(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "openai", _fake_openai_module())
+
+    default = OpenAIJudge()
+    assert default.complete("p") == "sync-oa"
+    assert asyncio.run(default.acomplete("p")) == ""
+
+    async_only = OpenAIJudge(async_client=SimpleNamespace())
+    assert async_only.complete("p") == "sync-oa"
+
+
+def test_anthropic_judge_lazily_creates_sdk_clients(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "anthropic", _fake_anthropic_module())
+
+    default = AnthropicJudge()
+    assert default.complete("p") == "sync-an"
+    assert asyncio.run(default.acomplete("p")) == "async-an"
+
+    async_only = AnthropicJudge(async_client=SimpleNamespace())
+    assert async_only.complete("p") == "sync-an"

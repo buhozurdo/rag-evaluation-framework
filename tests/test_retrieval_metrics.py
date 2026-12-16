@@ -6,7 +6,13 @@ import math
 
 import pytest
 
-from rag_evaluation.metrics.retrieval import mrr, ndcg_at_k, precision_at_k, recall_at_k
+from rag_evaluation.metrics.retrieval import (
+    average_precision,
+    mrr,
+    ndcg_at_k,
+    precision_at_k,
+    recall_at_k,
+)
 
 
 def test_recall_and_precision_at_k_deduplicate_retrieved_ids() -> None:
@@ -59,3 +65,11 @@ def test_retrieval_metrics_reject_non_positive_k(k: int) -> None:
 def test_ndcg_rejects_negative_relevance_scores() -> None:
     with pytest.raises(ValueError, match="must be >= 0"):
         ndcg_at_k(["d1"], k=1, relevance_scores={"d1": -1.0})
+
+
+def test_average_precision_rewards_relevant_items_ranked_first() -> None:
+    assert average_precision([True, True, False]) == pytest.approx(1.0)
+    assert average_precision([False, True, True]) == pytest.approx((1 / 2 + 2 / 3) / 2)
+    assert average_precision([True, False, True]) == pytest.approx((1.0 + 2 / 3) / 2)
+    assert average_precision([False, False]) == 0.0
+    assert average_precision([]) == 0.0
