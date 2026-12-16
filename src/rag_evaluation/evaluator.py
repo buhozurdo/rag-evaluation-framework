@@ -10,9 +10,15 @@ from uuid import uuid4
 
 from rag_evaluation.llm import AsyncLLMJudge, LLMJudge
 from rag_evaluation.metrics.generation import (
+    aanswer_correctness,
     aanswer_relevancy,
+    acontext_precision,
+    acontext_recall,
     afaithfulness,
+    answer_correctness,
     answer_relevancy,
+    context_precision,
+    context_recall,
     faithfulness,
 )
 from rag_evaluation.metrics.retrieval import mrr, ndcg_at_k, precision_at_k, recall_at_k
@@ -27,7 +33,13 @@ from rag_evaluation.models import (
 
 
 class Evaluator:
-    """Runs deterministic retrieval and optional LLM generation evaluations."""
+    """Runs deterministic retrieval and optional LLM generation evaluations.
+
+    When a judge is configured, every case is scored for ``faithfulness`` and
+    ``answer_relevancy``. Cases that carry a ``reference_answer`` are also scored for
+    ``answer_correctness``, ``context_precision`` and ``context_recall`` unless
+    ``include_reference_metrics`` is ``False``.
+    """
 
     def __init__(
         self,
@@ -36,6 +48,7 @@ class Evaluator:
         judge: LLMJudge | AsyncLLMJudge | None = None,
         include_mrr: bool = True,
         include_ndcg: bool = True,
+        include_reference_metrics: bool = True,
     ) -> None:
         deduped_ks = tuple(dict.fromkeys(k_values))
         if not deduped_ks or any(k <= 0 for k in deduped_ks):
@@ -44,6 +57,7 @@ class Evaluator:
         self.judge = judge
         self.include_mrr = include_mrr
         self.include_ndcg = include_ndcg
+        self.include_reference_metrics = include_reference_metrics
 
     def evaluate(
         self,
@@ -65,9 +79,8 @@ class Evaluator:
             response = response_map[case.id]
             metrics, details = self._score_retrieval(case, response)
             if self.judge is not None and isinstance(self.judge, LLMJudge):
-                faith = faithfulness(response.answer, response.contexts, self.judge)
-                relevancy = answer_relevancy(case.query, response.answer, self.judge)
-                self._record_generation_metrics(metrics, details, faith, relevancy)
+                generation = self._score_generation(case, response, self.judge)
+                self._record_generation_metrics(metrics, details, generation)
             if response.latency_ms is not None:
                 details["latency_ms"] = response.latency_ms
             case_results.append(CaseEvaluation(case_id=case.id, metrics=metrics, details=details))
@@ -116,8 +129,8 @@ class Evaluator:
 
                 metrics, details = self._score_retrieval(case, response)
                 if self.judge is not None:
-                    faith, relevancy = await self._ascore_generation(case, response, self.judge)
-                    self._record_generation_metrics(metrics, details, faith, relevancy)
+                    generation = await self._ascore_generation(case, response, self.judge)
+                    self._record_generation_metrics(metrics, details, generation)
                 if response.latency_ms is not None:
                     details["latency_ms"] = response.latency_ms
                 return CaseEvaluation(case_id=case.id, metrics=metrics, details=details)
@@ -157,35 +170,63 @@ class Evaluator:
                 metrics["mrr"] = mrr(response.retrieved_doc_ids, relevant_ids)
         return metrics, details
 
-    @staticmethod
+    def _reference_answer(self, case: DatasetCase) -> str | None:
+        if not self.include_reference_metrics or case.reference_answer is None:
+            return None
+        return case.reference_answer if case.reference_answer.strip() else None
+
+    def _score_generation(
+        self, case: DatasetCase, response: RAGResponse, judge: LLMJudge
+    ) -> dict[str, MetricResult]:
+        results = {
+            "faithfulness": faithfulness(response.answer, response.contexts, judge),
+            "answer_relevancy": answer_relevancy(case.query, response.answer, judge),
+        }
+        reference = self._reference_answer(case)
+        if reference is not None:
+            results["answer_correctness"] = answer_correctness(
+                case.query, response.answer, reference, judge
+            )
+            results["context_precision"] = context_precision(
+                case.query, response.contexts, reference, judge
+            )
+            results["context_recall"] = context_recall(response.contexts, reference, judge)
+        return results
+
     async def _ascore_generation(
+        self,
         case: DatasetCase,
         response: RAGResponse,
         judge: LLMJudge | AsyncLLMJudge,
-    ) -> tuple[MetricResult, MetricResult]:
-        if isinstance(judge, AsyncLLMJudge):
-            faith, relevancy = await asyncio.gather(
-                afaithfulness(response.answer, response.contexts, judge),
-                aanswer_relevancy(case.query, response.answer, judge),
+    ) -> dict[str, MetricResult]:
+        if not isinstance(judge, AsyncLLMJudge):
+            return await asyncio.to_thread(self._score_generation, case, response, judge)
+
+        jobs: dict[str, Awaitable[MetricResult]] = {
+            "faithfulness": afaithfulness(response.answer, response.contexts, judge),
+            "answer_relevancy": aanswer_relevancy(case.query, response.answer, judge),
+        }
+        reference = self._reference_answer(case)
+        if reference is not None:
+            jobs["answer_correctness"] = aanswer_correctness(
+                case.query, response.answer, reference, judge
             )
-            return faith, relevancy
-        faith = await asyncio.to_thread(faithfulness, response.answer, response.contexts, judge)
-        relevancy = await asyncio.to_thread(
-            answer_relevancy, case.query, response.answer, judge
-        )
-        return faith, relevancy
+            jobs["context_precision"] = acontext_precision(
+                case.query, response.contexts, reference, judge
+            )
+            jobs["context_recall"] = acontext_recall(response.contexts, reference, judge)
+        scored = await asyncio.gather(*jobs.values())
+        return dict(zip(jobs, scored, strict=True))
 
     @staticmethod
     def _record_generation_metrics(
         metrics: dict[str, float],
         details: dict[str, Any],
-        faith: MetricResult,
-        relevancy: MetricResult,
+        results: dict[str, MetricResult],
     ) -> None:
-        metrics["faithfulness"] = faith.score
-        metrics["answer_relevancy"] = relevancy.score
-        details["faithfulness_reason"] = faith.reason
-        details["answer_relevancy_reason"] = relevancy.reason
+        for name, result in results.items():
+            metrics[name] = result.score
+            details[f"{name}_reason"] = result.reason
 
     @staticmethod
     def _build_report(
