@@ -81,3 +81,19 @@ def ndcg_at_k(
     ideal = sorted(positive_gains, reverse=True)[:k]
     idcg = sum(score / math.log2(rank + 1) for rank, score in enumerate(ideal, start=1))
     return dcg / idcg if idcg > 0.0 else 0.0
+
+
+def average_precision(relevance: Sequence[bool]) -> float:
+    """Average precision over a ranked list of binary relevance labels.
+
+    Sums precision@i at every relevant position i and divides by the number of
+    relevant items, rewarding rankings that place relevant items first. Returns
+    0.0 when no item is relevant.
+    """
+    hits = 0
+    precision_sum = 0.0
+    for rank, is_relevant in enumerate(relevance, start=1):
+        if is_relevant:
+            hits += 1
+            precision_sum += hits / rank
+    return precision_sum / hits if hits else 0.0
