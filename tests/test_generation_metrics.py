@@ -11,11 +11,16 @@ from rag_evaluation.llm import AnthropicJudge, AsyncLLMJudge, CallableJudge, Ope
 from rag_evaluation.metrics.generation import (
     aanswer_correctness,
     aanswer_relevancy,
+    acontext_precision,
+    acontext_recall,
     afaithfulness,
     answer_correctness,
     answer_relevancy,
+    context_precision,
+    context_recall,
     faithfulness,
     parse_judge_json,
+    parse_judge_verdicts,
 )
 
 
@@ -178,5 +183,84 @@ def test_async_answer_correctness() -> None:
         result = await aanswer_correctness("q", "answer", "reference", judge)
         assert result.score == pytest.approx(0.6)
         assert (await aanswer_correctness("q", "", "reference", judge)).score == 0.0
+
+    asyncio.run(run())
+
+
+def test_parse_judge_verdicts_validates_payload() -> None:
+    verdicts, reason = parse_judge_verdicts('{"verdicts": [1, 0, true], "reason": "ok"}', 3)
+    assert verdicts == [True, False, True]
+    assert reason == "ok"
+
+    for raw, expected in [
+        ('{"score": 1.0}', 1),
+        ('{"verdicts": [1, 0]}', 3),
+        ('{"verdicts": [2]}', 1),
+        ('{"verdicts": ["yes"]}', 1),
+        ("[1, 0]", 2),
+    ]:
+        with pytest.raises(ValueError):
+            parse_judge_verdicts(raw, expected)
+
+
+def test_context_precision_is_rank_aware_and_skips_empty_contexts() -> None:
+    prompts: list[str] = []
+
+    def fake_llm(prompt: str) -> str:
+        prompts.append(prompt)
+        return '{"verdicts": [0, 1], "reason": "Second context is useful."}'
+
+    judge = CallableJudge(fake_llm)
+    result = context_precision(
+        "What is the SLA?",
+        ["Office hours are 9-5.", "   ", "The uptime SLA is 99.9%."],
+        "The SLA is 99.9%.",
+        judge,
+    )
+    # Useful context sits at rank 3 of 3 -> precision@3 = 1/3.
+    assert result.name == "context_precision"
+    assert result.score == pytest.approx(1 / 3)
+    assert result.reason == "Second context is useful."
+    assert "Return exactly 2 verdicts." in prompts[0]
+
+    assert context_precision("q", [" "], "ref", judge).score == 0.0
+    assert len(prompts) == 1
+    with pytest.raises(ValueError, match="reference_answer"):
+        context_precision("q", ["ctx"], "", judge)
+
+
+def test_context_recall_uses_reference_and_short_circuits() -> None:
+    prompts: list[str] = []
+
+    def fake_llm(prompt: str) -> str:
+        prompts.append(prompt)
+        return '{"score": 0.5, "reason": "Half the claims are supported."}'
+
+    judge = CallableJudge(fake_llm)
+    result = context_recall(["The SLA is 99.9%."], "SLA is 99.9% and support is 24/7.", judge)
+    assert result.name == "context_recall"
+    assert result.score == pytest.approx(0.5)
+    assert "context recall" in prompts[0]
+
+    assert context_recall([], "ref", judge).score == 0.0
+    assert len(prompts) == 1
+    with pytest.raises(ValueError, match="reference_answer"):
+        context_recall(["ctx"], " ", judge)
+
+
+def test_async_context_metrics() -> None:
+    async def run() -> None:
+        async def fake_async_llm(prompt: str) -> str:
+            if "context precision" in prompt:
+                return '{"verdicts": [1, 0]}'
+            return '{"score": 0.9}'
+
+        judge = CallableJudge(fake_async_llm)
+        precision = await acontext_precision("q", ["useful", "noise"], "ref", judge)
+        recall = await acontext_recall(["useful"], "ref", judge)
+        assert precision.score == pytest.approx(1.0)
+        assert recall.score == pytest.approx(0.9)
+        assert (await acontext_precision("q", [], "ref", judge)).score == 0.0
+        assert (await acontext_recall([""], "ref", judge)).score == 0.0
 
     asyncio.run(run())
