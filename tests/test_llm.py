@@ -124,3 +124,26 @@ def test_anthropic_judge_lazily_creates_sdk_clients(monkeypatch: pytest.MonkeyPa
 
     async_only = AnthropicJudge(async_client=SimpleNamespace())
     assert async_only.complete("p") == "sync-an"
+
+
+def test_anthropic_judge_defaults_to_current_model_without_sampling_params() -> None:
+    calls: list[dict[str, Any]] = []
+
+    def create(**kwargs: Any) -> SimpleNamespace:
+        calls.append(kwargs)
+        return _anthropic_response("ok")
+
+    judge = AnthropicJudge(client=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    assert judge.complete("p") == "ok"
+    assert calls[-1]["model"] == "claude-haiku-5-5"
+    assert calls[-1]["max_tokens"] == 4096
+    assert "temperature" not in calls[-1]
+
+    tuned = AnthropicJudge(
+        "claude-sonnet-5-5",
+        client=SimpleNamespace(messages=SimpleNamespace(create=create)),
+        temperature=0.0,
+    )
+    tuned.complete("p")
+    assert calls[-1]["model"] == "claude-sonnet-5-5"
+    assert calls[-1]["temperature"] == 0.0

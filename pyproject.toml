@@ -5,8 +5,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "rag-evaluation-framework"
-version = "0.2.2"
-description = "A modular Python framework for evaluating, benchmarking, and regression-testing Retrieval-Augmented Generation systems."
+version = "0.3.0"
+description = "A modular Python framework for evaluating and regression-testing Retrieval-Augmented Generation systems."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -22,7 +22,6 @@ keywords = [
     "retrieval",
     "machine-learning",
     "llm",
-    "benchmarking",
     "regression-testing",
     "evaluation-metrics"
 ]

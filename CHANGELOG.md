@@ -1,0 +1,93 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/). While the version is below 1.0.0,
+a minor release (0.x.0) may contain breaking changes; they are listed under
+**Changed** with upgrade notes.
+
+## [0.3.0] - 2026-12-15
+
+### Fixed
+
+- `AnthropicJudge()` works again without an explicit model. Its default was
+  `claude-3-5-haiku-latest`, which Anthropic retired, so every call failed. The
+  default is now `claude-haiku-5-5`.
+- `AnthropicJudge` no longer sends `temperature=0.0` on every request, which
+  current Claude models reject. `temperature` is only sent when you set it.
+
+### Security
+
+- Judge prompts now fence untrusted text. Answers, contexts, queries and
+  reference answers are each wrapped in their own tag, look-alike tags inside
+  them are escaped, and the judge is told to treat that text as data. This makes
+  it much harder for a generated answer to talk the judge into a higher score.
+
+### Added
+
+- `EvaluationReport.schema_version` and `REPORT_SCHEMA_VERSION` (currently `1`).
+  Reports saved by earlier releases load as version 1. A report written by a
+  newer, incompatible release is rejected with a clear error instead of
+  producing wrong regression results.
+- `CHANGELOG.md`, `SECURITY.md` and `CONTRIBUTING.md`.
+
+### Changed
+
+- `AnthropicJudge` defaults: `model="claude-haiku-5-5"`, `max_tokens=4096`
+  (was 512, which leaves too little room for built-in reasoning on current
+  models), `temperature=None`. **Upgrade note:** to keep the previous sampling
+  behavior on a model that accepts it, pass `temperature=0.0` explicitly.
+- The exact wording of the built-in judge prompts changed. Scores from 0.3.0
+  may differ slightly from 0.2.x for the same inputs, so refresh saved baselines
+  if a gate starts failing right after upgrading.
+- README: the description no longer promises "reproducible benchmarks", which
+  were never a feature. New sections cover judges, saved baselines and security.
+
+## [0.2.2] - 2026-12-15
+
+First PyPI release with async evaluation and reference-based metrics. The
+features below were tagged as 0.2.0 and 0.2.1, but those versions never reached
+PyPI because of a packaging version mismatch.
+
+### Added
+
+- `AsyncLLMJudge` protocol, `acomplete()` on `OpenAIJudge`, `AnthropicJudge` and
+  `CallableJudge`, and `Evaluator.aevaluate()` with bounded concurrency
+  (`max_concurrency`).
+- Reference-based metrics, scored automatically for cases with a
+  `reference_answer`: `answer_correctness`, `context_precision` and
+  `context_recall`, each with an async variant. New helpers `average_precision`
+  and `parse_judge_verdicts`.
+- `Evaluator(include_reference_metrics=...)` to turn the reference-based metrics
+  off.
+
+### Fixed
+
+- The release workflow now fails when the release tag does not match the
+  package version, and a test keeps `__version__` in line with `pyproject.toml`.
+
+## [0.2.1] - 2026-12-15 [not published to PyPI]
+
+Tagged on GitHub only. Superseded by 0.2.2.
+
+## [0.2.0] - 2026-12-15 [not published to PyPI]
+
+Tagged on GitHub only. Superseded by 0.2.2.
+
+## [0.1.0] - 2026-12-02
+
+### Added
+
+- Pydantic v2 models: `DatasetCase`, `GoldenDataset` (JSON and YAML),
+  `RAGResponse`, `MetricResult`, `CaseEvaluation`, `EvaluationReport`.
+- Deterministic retrieval metrics: Recall@K, Precision@K, MRR and NDCG@K.
+- `LLMJudge` protocol with `CallableJudge`, `OpenAIJudge` and `AnthropicJudge`,
+  and the `faithfulness` and `answer_relevancy` metrics.
+- `Evaluator` and quality gates (`QualityGate`, `evaluate_gates`) with baseline
+  regression checks.
+
+[0.3.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.1.0...v0.2.2
+[0.2.1]: https://github.com/buhozurdo/rag-evaluation-framework/releases/tag/v0.2.1
+[0.2.0]: https://github.com/buhozurdo/rag-evaluation-framework/releases/tag/v0.2.0
+[0.1.0]: https://github.com/buhozurdo/rag-evaluation-framework/releases/tag/v0.1.0

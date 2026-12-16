@@ -27,6 +27,7 @@ from rag_evaluation.metrics import (
     recall_at_k,
 )
 from rag_evaluation.models import (
+    REPORT_SCHEMA_VERSION,
     CaseEvaluation,
     DatasetCase,
     EvaluationReport,
@@ -35,9 +36,10 @@ from rag_evaluation.models import (
     RAGResponse,
 )
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 
 __all__ = [
+    "REPORT_SCHEMA_VERSION",
     "AnthropicJudge",
     "AsyncLLMJudge",
     "CallableJudge",
