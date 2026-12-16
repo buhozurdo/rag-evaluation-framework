@@ -7,7 +7,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+REPORT_SCHEMA_VERSION = 1
+"""Version of the ``EvaluationReport`` JSON format written by this release.
+
+Bumped only when a saved report can no longer be read the same way. Reports
+written before the field existed carry no version and are read as version 1.
+"""
 
 
 def _load_yaml_module() -> Any:
@@ -115,8 +122,14 @@ class CaseEvaluation(BaseModel):
 
 
 class EvaluationReport(BaseModel):
-    """Aggregated evaluation report for a dataset run."""
+    """Aggregated evaluation report for a dataset run.
 
+    ``schema_version`` lets a saved baseline be checked before it is compared: a
+    report written by a newer, incompatible release is rejected with a clear error
+    instead of producing silently wrong regression results.
+    """
+
+    schema_version: int = Field(default=REPORT_SCHEMA_VERSION, ge=1)
     dataset_name: str = Field(min_length=1)
     dataset_version: str = Field(min_length=1)
     run_id: str = Field(min_length=1)
@@ -124,6 +137,16 @@ class EvaluationReport(BaseModel):
     summary: dict[str, float] = Field(default_factory=dict)
     cases: list[CaseEvaluation] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("schema_version")
+    @classmethod
+    def _reject_newer_schema(cls, value: int) -> int:
+        if value > REPORT_SCHEMA_VERSION:
+            raise ValueError(
+                f"Report schema_version {value} is newer than the supported version "
+                f"{REPORT_SCHEMA_VERSION}. Upgrade rag-evaluation-framework to read it."
+            )
+        return value
 
     def to_json(self, path: str | Path) -> Path:
         """Persist the report as JSON for future baseline comparisons."""
