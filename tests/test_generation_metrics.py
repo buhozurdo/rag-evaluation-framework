@@ -41,6 +41,9 @@ def test_parse_judge_json_handles_fences_prose_and_clamping() -> None:
         '{"reason": "missing score"}',
         '{"score": true}',
         '{"score": "high"}',
+        '{"score": NaN}',
+        'Result: {"score": 0.5,,} done',
+        "[0.5]",
     ],
 )
 def test_parse_judge_json_rejects_invalid_payloads(raw: str) -> None:

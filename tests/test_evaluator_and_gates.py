@@ -331,3 +331,27 @@ def test_public_api_exports_reference_metrics() -> None:
                  "acontext_recall", "average_precision"):
         assert name in rag_evaluation.__all__
         assert callable(getattr(rag_evaluation, name))
+
+
+def test_evaluator_optional_retrieval_metrics_and_cases_without_relevance() -> None:
+    dataset = GoldenDataset(
+        name="toggles",
+        cases=[
+            DatasetCase(id="a", query="A?", expected_doc_ids=["d1"]),
+            DatasetCase(id="b", query="B?"),
+        ],
+    )
+    responses = [
+        RAGResponse(case_id="a", retrieved_doc_ids=["d1"]),
+        RAGResponse(case_id="b", retrieved_doc_ids=["d2"]),
+    ]
+    evaluator = Evaluator(k_values=(1,), include_mrr=False, include_ndcg=False)
+
+    report = evaluator.evaluate(dataset, responses)
+    assert set(report.summary) == {"recall@1", "precision@1"}
+    assert report.cases[1].metrics == {}
+    assert "avg_latency_ms" not in report.metadata
+
+    async_report = asyncio.run(evaluator.aevaluate(dataset, responses))
+    assert async_report.summary == report.summary
+    assert "latency_ms" not in async_report.cases[0].details
