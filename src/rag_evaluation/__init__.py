@@ -1,6 +1,7 @@
 """RAG Evaluation Framework public API."""
 
 from rag_evaluation.evaluator import Evaluator
+from rag_evaluation.extensions import AsyncMetric, CallableMetric, Metric
 from rag_evaluation.gates import GateResult, QualityGate, RegressionReport, evaluate_gates
 from rag_evaluation.llm import (
     AnthropicJudge,
@@ -36,13 +37,15 @@ from rag_evaluation.models import (
     RAGResponse,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "REPORT_SCHEMA_VERSION",
     "AnthropicJudge",
     "AsyncLLMJudge",
+    "AsyncMetric",
     "CallableJudge",
+    "CallableMetric",
     "CaseEvaluation",
     "DatasetCase",
     "EvaluationReport",
@@ -50,6 +53,7 @@ __all__ = [
     "GateResult",
     "GoldenDataset",
     "LLMJudge",
+    "Metric",
     "MetricResult",
     "OpenAIJudge",
     "QualityGate",

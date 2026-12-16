@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 a minor release (0.x.0) may contain breaking changes; they are listed under
 **Changed** with upgrade notes.
 
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- Custom metrics API (`rag_evaluation.extensions`): the `Metric` and `AsyncMetric`
+  protocols and the `CallableMetric` adapter. Pass them to
+  `Evaluator(metrics=[...])` to score every case with your own logic. Custom
+  metrics appear in the report summary, per-case metrics and quality gates next to
+  the built-in ones. A metric returns a number in `[0, 1]`, a `MetricResult`, or
+  `None` to skip a case. `evaluate` calls `score`; `aevaluate` prefers `ascore`
+  and runs a sync `score` in a worker thread.
+- Names are validated up front: they must be non-empty, unique and must not reuse a
+  built-in metric name (`recall@k`, `precision@k`, `ndcg@k`, `mrr`, `faithfulness`,
+  `answer_relevancy`, `answer_correctness`, `context_precision`, `context_recall`).
+  Invalid return values fail with an error that names the metric.
+
+### Changed
+
+- `Evaluator.evaluate` raises `TypeError` if a configured custom metric only
+  implements `ascore`; use `aevaluate` instead. Without custom metrics, behaviour is
+  unchanged.
+
 ## [0.3.0] - 2026-12-15
 
 ### Fixed
@@ -86,6 +108,7 @@ Tagged on GitHub only. Superseded by 0.2.2.
 - `Evaluator` and quality gates (`QualityGate`, `evaluate_gates`) with baseline
   regression checks.
 
+[0.4.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.1.0...v0.2.2
 [0.2.1]: https://github.com/buhozurdo/rag-evaluation-framework/releases/tag/v0.2.1

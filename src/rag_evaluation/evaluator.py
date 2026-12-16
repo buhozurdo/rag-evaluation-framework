@@ -8,6 +8,14 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import uuid4
 
+from rag_evaluation.extensions import (
+    AsyncMetric,
+    Metric,
+    has_async,
+    has_sync,
+    normalize_result,
+    validate_metrics,
+)
 from rag_evaluation.llm import AsyncLLMJudge, LLMJudge
 from rag_evaluation.metrics.generation import (
     aanswer_correctness,
@@ -39,6 +47,9 @@ class Evaluator:
     ``answer_relevancy``. Cases that carry a ``reference_answer`` are also scored for
     ``answer_correctness``, ``context_precision`` and ``context_recall`` unless
     ``include_reference_metrics`` is ``False``.
+
+    ``metrics`` accepts custom per-case metrics (see :mod:`rag_evaluation.extensions`) that
+    run alongside the built-in ones and appear in every report and quality gate.
     """
 
     def __init__(
@@ -49,6 +60,7 @@ class Evaluator:
         include_mrr: bool = True,
         include_ndcg: bool = True,
         include_reference_metrics: bool = True,
+        metrics: Sequence[Metric | AsyncMetric] = (),
     ) -> None:
         deduped_ks = tuple(dict.fromkeys(k_values))
         if not deduped_ks or any(k <= 0 for k in deduped_ks):
@@ -58,6 +70,7 @@ class Evaluator:
         self.include_mrr = include_mrr
         self.include_ndcg = include_ndcg
         self.include_reference_metrics = include_reference_metrics
+        self.metrics = validate_metrics(metrics)
 
     def evaluate(
         self,
@@ -72,6 +85,12 @@ class Evaluator:
             raise TypeError(
                 "Configured judge does not implement synchronous complete(); use aevaluate()."
             )
+        async_only = [m.name for m in self.metrics if not has_sync(m)]
+        if async_only:
+            raise TypeError(
+                f"Custom metrics {', '.join(async_only)} only implement ascore(); "
+                "use aevaluate()."
+            )
 
         response_map = self._resolve_responses(dataset, responses_or_pipeline)
         case_results: list[CaseEvaluation] = []
@@ -81,6 +100,7 @@ class Evaluator:
             if self.judge is not None and isinstance(self.judge, LLMJudge):
                 generation = self._score_generation(case, response, self.judge)
                 self._record_generation_metrics(metrics, details, generation)
+            self._record_generation_metrics(metrics, details, self._score_custom(case, response))
             if response.latency_ms is not None:
                 details["latency_ms"] = response.latency_ms
             case_results.append(CaseEvaluation(case_id=case.id, metrics=metrics, details=details))
@@ -131,6 +151,8 @@ class Evaluator:
                 if self.judge is not None:
                     generation = await self._ascore_generation(case, response, self.judge)
                     self._record_generation_metrics(metrics, details, generation)
+                custom = await self._ascore_custom(case, response)
+                self._record_generation_metrics(metrics, details, custom)
                 if response.latency_ms is not None:
                     details["latency_ms"] = response.latency_ms
                 return CaseEvaluation(case_id=case.id, metrics=metrics, details=details)
@@ -169,6 +191,27 @@ class Evaluator:
             if self.include_mrr:
                 metrics["mrr"] = mrr(response.retrieved_doc_ids, relevant_ids)
         return metrics, details
+
+    def _score_custom(self, case: DatasetCase, response: RAGResponse) -> dict[str, MetricResult]:
+        results: dict[str, MetricResult] = {}
+        for metric in self.metrics:
+            normalized = normalize_result(metric.name, metric.score(case, response))  # type: ignore[union-attr]
+            if normalized is not None:
+                results[metric.name] = normalized
+        return results
+
+    async def _ascore_custom(
+        self, case: DatasetCase, response: RAGResponse
+    ) -> dict[str, MetricResult]:
+        async def _run(metric: Metric | AsyncMetric) -> MetricResult | None:
+            if has_async(metric):
+                raw = await metric.ascore(case, response)  # type: ignore[union-attr]
+            else:
+                raw = await asyncio.to_thread(metric.score, case, response)  # type: ignore[union-attr]
+            return normalize_result(metric.name, raw)
+
+        scored = await asyncio.gather(*(_run(m) for m in self.metrics))
+        return {m.name: r for m, r in zip(self.metrics, scored, strict=True) if r is not None}
 
     def _reference_answer(self, case: DatasetCase) -> str | None:
         if not self.include_reference_metrics or case.reference_answer is None:

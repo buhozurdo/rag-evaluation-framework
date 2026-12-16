@@ -29,6 +29,7 @@ evaluated through a common set of contracts and metrics.
 - **Generation Evaluation:** Faithfulness and Answer Relevancy.
 - **Reference-Based Evaluation:** Answer Correctness, Context Precision, and Context Recall,
   scored automatically for cases that define a `reference_answer`.
+- **Custom Metrics:** Plug your own per-case metrics into `Evaluator(metrics=[...])`.
 - **Async Execution:** `AsyncLLMJudge` and `Evaluator.aevaluate` with bounded concurrency.
 - **Golden Datasets:** Versionable evaluation datasets with expected results.
 - **Regression Testing:** Save a report as a baseline and detect quality drops in later runs.
@@ -118,6 +119,25 @@ Claude models reject non-default sampling parameters.
 LLM judges are not deterministic and can disagree with human reviewers. Treat
 their scores as signals, and spot-check them against your own labels before
 using them as hard CI gates.
+
+## Custom metrics
+
+Any object with a `name` and a `score(case, response)` method (or
+`async ascore(case, response)`) is a metric. It returns a number in `[0, 1]`, a
+`MetricResult`, or `None` to skip a case:
+
+```python
+from rag_evaluation import CallableMetric, Evaluator
+
+def concise(case, response):
+    return 1.0 if len(response.answer) <= 200 else 0.0
+
+evaluator = Evaluator(metrics=[CallableMetric("concise", concise)])
+```
+
+Custom metrics show up in the report and can be used in `QualityGate`s. Names must
+be unique and cannot reuse a built-in metric name. A metric that needs an LLM judge
+takes it in its own constructor. See `rag_evaluation.extensions` for the full contract.
 
 ## Saved reports and baselines
 
