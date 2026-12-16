@@ -122,17 +122,25 @@ class OpenAIJudge:
         return _extract_openai_text(response)
 
 
+DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5"
+
+
 class AnthropicJudge:
-    """Sync and async LLM judge backed by the optional ``anthropic`` SDK."""
+    """Sync and async LLM judge backed by the optional ``anthropic`` SDK.
+
+    ``temperature`` is only sent when set explicitly, because current Claude models
+    reject non-default sampling parameters. The default ``max_tokens`` leaves room for
+    the model's built-in reasoning before it writes the JSON verdict.
+    """
 
     def __init__(
         self,
-        model: str = "claude-3-5-haiku-latest",
+        model: str = DEFAULT_ANTHROPIC_MODEL,
         *,
         client: Any | None = None,
         async_client: Any | None = None,
-        max_tokens: int = 512,
-        temperature: float = 0.0,
+        max_tokens: int = 4096,
+        temperature: float | None = None,
     ) -> None:
         self.model = model
         self.max_tokens = max_tokens
@@ -149,25 +157,25 @@ class AnthropicJudge:
             self._async_client = anthropic_mod.AsyncAnthropic()
         return self._async_client
 
+    def _request(self, prompt: str) -> dict[str, Any]:
+        request: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if self.temperature is not None:
+            request["temperature"] = self.temperature
+        return request
+
     def complete(self, prompt: str) -> str:
         """Send prompt to Anthropic Messages API and return concatenated text."""
         if self._client is None:
             anthropic_mod = _import_sdk("anthropic", "anthropic", "AnthropicJudge")
             self._client = anthropic_mod.Anthropic()
-        response = self._client.messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            temperature=self.temperature,
-            messages=[{"role": "user", "content": prompt}],
-        )
+        response = self._client.messages.create(**self._request(prompt))
         return _extract_anthropic_text(response)
 
     async def acomplete(self, prompt: str) -> str:
         """Send prompt asynchronously via ``AsyncAnthropic`` and return concatenated text."""
-        response = await self._get_async_client().messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            temperature=self.temperature,
-            messages=[{"role": "user", "content": prompt}],
-        )
+        response = await self._get_async_client().messages.create(**self._request(prompt))
         return _extract_anthropic_text(response)
