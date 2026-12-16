@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 
-from rag_evaluation.llm import AnthropicJudge, CallableJudge, OpenAIJudge
-from rag_evaluation.metrics.generation import answer_relevancy, faithfulness, parse_judge_json
+from rag_evaluation.llm import AnthropicJudge, AsyncLLMJudge, CallableJudge, OpenAIJudge
+from rag_evaluation.metrics.generation import (
+    aanswer_relevancy,
+    afaithfulness,
+    answer_relevancy,
+    faithfulness,
+    parse_judge_json,
+)
 
 
 def test_parse_judge_json_handles_fences_prose_and_clamping() -> None:
@@ -89,3 +96,48 @@ def test_openai_and_anthropic_judges_with_mock_clients() -> None:
 
     assert OpenAIJudge(client=openai_client).complete("hi") == '{"score": 0.8}'
     assert AnthropicJudge(client=anthropic_client).complete("hi") == '{"score": 0.75}'
+
+
+def test_async_judges_and_generation_metrics() -> None:
+    async def run() -> None:
+        async def fake_async_llm(prompt: str) -> str:
+            await asyncio.sleep(0)
+            if "faithfulness" in prompt:
+                return '{"score": 0.88, "reason": "Grounded"}'
+            return '{"score": 0.92, "reason": "Relevant"}'
+
+        judge = CallableJudge(fake_async_llm)
+        assert isinstance(judge, AsyncLLMJudge)
+
+        with pytest.raises(TypeError, match="async callable"):
+            judge.complete("hi")
+
+        faith = await afaithfulness("RAG uses retrieval.", ["RAG uses retrieval."], judge)
+        rel = await aanswer_relevancy("What does RAG use?", "RAG uses retrieval.", judge)
+        assert faith.score == pytest.approx(0.88)
+        assert rel.score == pytest.approx(0.92)
+        assert (await afaithfulness("", ["ctx"], judge)).score == 0.0
+        assert (await aanswer_relevancy("q", "  ", judge)).score == 0.0
+
+        async def mock_openai_create(**_kwargs: object) -> SimpleNamespace:
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content='{"score": 0.81}'))]
+            )
+
+        async def mock_anthropic_create(**_kwargs: object) -> SimpleNamespace:
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text='{"score": 0.79}')]
+            )
+
+        openai_async = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=mock_openai_create))
+        )
+        anthropic_async = SimpleNamespace(
+            messages=SimpleNamespace(create=mock_anthropic_create)
+        )
+        assert await OpenAIJudge(async_client=openai_async).acomplete("hi") == '{"score": 0.81}'
+        assert (
+            await AnthropicJudge(async_client=anthropic_async).acomplete("hi") == '{"score": 0.79}'
+        )
+
+    asyncio.run(run())

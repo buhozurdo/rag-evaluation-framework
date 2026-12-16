@@ -2,8 +2,16 @@
 
 from rag_evaluation.evaluator import Evaluator
 from rag_evaluation.gates import GateResult, QualityGate, RegressionReport, evaluate_gates
-from rag_evaluation.llm import AnthropicJudge, CallableJudge, LLMJudge, OpenAIJudge
+from rag_evaluation.llm import (
+    AnthropicJudge,
+    AsyncLLMJudge,
+    CallableJudge,
+    LLMJudge,
+    OpenAIJudge,
+)
 from rag_evaluation.metrics import (
+    aanswer_relevancy,
+    afaithfulness,
     answer_relevancy,
     faithfulness,
     mrr,
@@ -24,6 +32,7 @@ __version__ = "0.1.0"
 
 __all__ = [
     "AnthropicJudge",
+    "AsyncLLMJudge",
     "CallableJudge",
     "CaseEvaluation",
     "DatasetCase",
@@ -38,6 +47,8 @@ __all__ = [
     "RAGResponse",
     "RegressionReport",
     "__version__",
+    "aanswer_relevancy",
+    "afaithfulness",
     "answer_relevancy",
     "evaluate_gates",
     "faithfulness",

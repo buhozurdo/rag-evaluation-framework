@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from rag_evaluation.evaluator import Evaluator
@@ -142,3 +144,77 @@ def test_quality_gate_and_evaluator_validation() -> None:
     dataset = _sample_dataset()
     with pytest.raises(ValueError, match="expected 'q1'"):
         Evaluator().evaluate(dataset, lambda _case: RAGResponse(case_id="wrong"))
+
+
+def test_async_evaluator_respects_concurrency_and_supports_sync_and_async_judges() -> None:
+    async def run() -> None:
+        dataset = GoldenDataset(
+            name="async-smoke",
+            version="0.2.0",
+            cases=[
+                DatasetCase(id=f"c{i}", query=f"Q{i}?", expected_doc_ids=[f"d{i}"])
+                for i in range(6)
+            ],
+        )
+
+        active = 0
+        peak = 0
+
+        async def async_pipeline(case: DatasetCase) -> RAGResponse:
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return RAGResponse(
+                case_id=case.id,
+                retrieved_doc_ids=[f"d{case.id[1:]}"],
+                contexts=["ctx"],
+                answer="ans",
+                latency_ms=10.0,
+            )
+
+        async def async_llm(_prompt: str) -> str:
+            await asyncio.sleep(0.005)
+            return '{"score": 0.9, "reason": "async ok"}'
+
+        report = await Evaluator(k_values=(1,), judge=CallableJudge(async_llm)).aevaluate(
+            dataset,
+            async_pipeline,
+            run_id="async-run",
+            max_concurrency=2,
+        )
+        assert peak <= 2
+        assert [c.case_id for c in report.cases] == [f"c{i}" for i in range(6)]
+        assert report.summary["recall@1"] == pytest.approx(1.0)
+        assert report.summary["faithfulness"] == pytest.approx(0.9)
+        assert report.summary["answer_relevancy"] == pytest.approx(0.9)
+        assert report.metadata["avg_latency_ms"] == pytest.approx(10.0)
+
+        class SyncOnlyJudge:
+            def complete(self, _prompt: str) -> str:
+                return '{"score": 0.75, "reason": "sync fallback"}'
+
+        responses = [
+            RAGResponse(case_id=c.id, retrieved_doc_ids=["d0"], contexts=["ctx"], answer="ans")
+            for c in dataset.cases
+        ]
+        fallback_report = await Evaluator(k_values=(1,), judge=SyncOnlyJudge()).aevaluate(
+            dataset, responses
+        )
+        assert fallback_report.summary["faithfulness"] == pytest.approx(0.75)
+
+        class AsyncOnlyJudge:
+            async def acomplete(self, _prompt: str) -> str:
+                return '{"score": 0.8}'
+
+        with pytest.raises(TypeError, match="aevaluate"):
+            Evaluator(judge=AsyncOnlyJudge()).evaluate(dataset, responses)
+
+        with pytest.raises(ValueError, match="max_concurrency"):
+            await Evaluator().aevaluate(dataset, responses, max_concurrency=0)
+
+        with pytest.raises(ValueError, match="expected 'c0'"):
+            await Evaluator().aevaluate(dataset, lambda _case: RAGResponse(case_id="bad"))
+
+    asyncio.run(run())

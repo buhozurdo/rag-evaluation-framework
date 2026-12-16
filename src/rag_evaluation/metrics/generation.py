@@ -8,7 +8,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from rag_evaluation.llm import LLMJudge
+from rag_evaluation.llm import AsyncLLMJudge, LLMJudge
 from rag_evaluation.models import MetricResult
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
@@ -46,18 +46,14 @@ def parse_judge_json(raw: str) -> tuple[float, str]:
     return clamped, reason
 
 
-def _run_judge_metric(name: str, prompt: str, judge: LLMJudge) -> MetricResult:
-    raw = judge.complete(prompt)
+def _build_metric_result(name: str, raw: str) -> MetricResult:
     score, reason = parse_judge_json(raw)
     return MetricResult(name=name, score=score, reason=reason)
 
 
-def faithfulness(
-    answer: str,
-    contexts: Sequence[str],
-    judge: LLMJudge,
-) -> MetricResult:
-    """Measure how strictly ``answer`` is grounded in ``contexts`` (0.0 to 1.0)."""
+def _prepare_faithfulness(
+    answer: str, contexts: Sequence[str]
+) -> MetricResult | str:
     if not answer.strip():
         return MetricResult(name="faithfulness", score=0.0, reason="Empty answer.")
     non_empty_contexts = [ctx.strip() for ctx in contexts if ctx.strip()]
@@ -67,7 +63,7 @@ def faithfulness(
     formatted_contexts = "\n\n".join(
         f"[Context {idx}]\n{ctx}" for idx, ctx in enumerate(non_empty_contexts, start=1)
     )
-    prompt = (
+    return (
         "You are evaluating RAG faithfulness.\n"
         "Score from 0.0 to 1.0 the fraction of claims in the Answer that are "
         "directly supported by the Contexts (1.0 = fully grounded, 0.0 = unsupported).\n"
@@ -75,7 +71,43 @@ def faithfulness(
         f"Contexts:\n{formatted_contexts}\n\n"
         f"Answer:\n{answer}"
     )
-    return _run_judge_metric("faithfulness", prompt, judge)
+
+
+def _prepare_answer_relevancy(query: str, answer: str) -> MetricResult | str:
+    if not answer.strip():
+        return MetricResult(name="answer_relevancy", score=0.0, reason="Empty answer.")
+    return (
+        "You are evaluating RAG answer relevancy.\n"
+        "Score from 0.0 to 1.0 how directly and completely the Answer addresses the Query "
+        "(1.0 = fully relevant, 0.0 = irrelevant).\n"
+        'Respond strictly with JSON: {"score": <float>, "reason": "<brief explanation>"}.\n\n'
+        f"Query:\n{query}\n\n"
+        f"Answer:\n{answer}"
+    )
+
+
+def faithfulness(
+    answer: str,
+    contexts: Sequence[str],
+    judge: LLMJudge,
+) -> MetricResult:
+    """Measure how strictly ``answer`` is grounded in ``contexts`` (0.0 to 1.0)."""
+    prepared = _prepare_faithfulness(answer, contexts)
+    if isinstance(prepared, MetricResult):
+        return prepared
+    return _build_metric_result("faithfulness", judge.complete(prepared))
+
+
+async def afaithfulness(
+    answer: str,
+    contexts: Sequence[str],
+    judge: AsyncLLMJudge,
+) -> MetricResult:
+    """Asynchronously measure how strictly ``answer`` is grounded in ``contexts``."""
+    prepared = _prepare_faithfulness(answer, contexts)
+    if isinstance(prepared, MetricResult):
+        return prepared
+    return _build_metric_result("faithfulness", await judge.acomplete(prepared))
 
 
 def answer_relevancy(
@@ -84,15 +116,19 @@ def answer_relevancy(
     judge: LLMJudge,
 ) -> MetricResult:
     """Measure how directly and completely ``answer`` addresses ``query`` (0.0 to 1.0)."""
-    if not answer.strip():
-        return MetricResult(name="answer_relevancy", score=0.0, reason="Empty answer.")
+    prepared = _prepare_answer_relevancy(query, answer)
+    if isinstance(prepared, MetricResult):
+        return prepared
+    return _build_metric_result("answer_relevancy", judge.complete(prepared))
 
-    prompt = (
-        "You are evaluating RAG answer relevancy.\n"
-        "Score from 0.0 to 1.0 how directly and completely the Answer addresses the Query "
-        "(1.0 = fully relevant, 0.0 = irrelevant).\n"
-        'Respond strictly with JSON: {"score": <float>, "reason": "<brief explanation>"}.\n\n'
-        f"Query:\n{query}\n\n"
-        f"Answer:\n{answer}"
-    )
-    return _run_judge_metric("answer_relevancy", prompt, judge)
+
+async def aanswer_relevancy(
+    query: str,
+    answer: str,
+    judge: AsyncLLMJudge,
+) -> MetricResult:
+    """Asynchronously measure how directly ``answer`` addresses ``query``."""
+    prepared = _prepare_answer_relevancy(query, answer)
+    if isinstance(prepared, MetricResult):
+        return prepared
+    return _build_metric_result("answer_relevancy", await judge.acomplete(prepared))
