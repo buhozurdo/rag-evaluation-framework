@@ -24,6 +24,31 @@ jobs:
           cache: "pip"
           cache-dependency-path: pyproject.toml
 
+      - name: Verify release tag matches package version
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          import tomllib
+
+          tag = os.environ["RELEASE_TAG"]
+          tag_version = tag[1:] if tag.startswith("v") else tag
+          with open("pyproject.toml", "rb") as fh:
+              package_version = tomllib.load(fh)["project"]["version"]
+          if tag_version != package_version:
+              print(
+                  f"::error file=pyproject.toml::Release tag '{tag}' does not match "
+                  f"package version '{package_version}'. Bump [project].version in "
+                  "pyproject.toml and rag_evaluation.__version__, merge, then point the "
+                  "release tag at that commit."
+              )
+              sys.exit(1)
+          print(f"Release tag '{tag}' matches package version '{package_version}'.")
+          PY
+
       - name: Install dependencies
         run: |
           pip install --upgrade pip
