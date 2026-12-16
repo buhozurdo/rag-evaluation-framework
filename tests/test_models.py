@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from rag_evaluation.models import (
+    REPORT_SCHEMA_VERSION,
     CaseEvaluation,
     DatasetCase,
     EvaluationReport,
@@ -75,3 +76,25 @@ def test_evaluation_report_json_round_trip(tmp_path: Path) -> None:
 def test_rag_response_validates_non_negative_latency() -> None:
     with pytest.raises(ValueError):
         RAGResponse(case_id="c1", latency_ms=-1.0)
+
+
+def test_evaluation_report_schema_version_round_trips_and_guards(tmp_path: Path) -> None:
+    report = EvaluationReport(dataset_name="d", dataset_version="1", run_id="r")
+    assert report.schema_version == REPORT_SCHEMA_VERSION == 1
+    loaded = EvaluationReport.from_json(report.to_json(tmp_path / "report.json"))
+    assert loaded.schema_version == REPORT_SCHEMA_VERSION
+
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text(
+        '{"dataset_name": "d", "dataset_version": "1", "run_id": "r", "summary": {}}',
+        encoding="utf-8",
+    )
+    assert EvaluationReport.from_json(legacy).schema_version == 1
+
+    future = tmp_path / "future.json"
+    future.write_text(
+        '{"schema_version": 99, "dataset_name": "d", "dataset_version": "1", "run_id": "r"}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="newer than the supported version"):
+        EvaluationReport.from_json(future)
