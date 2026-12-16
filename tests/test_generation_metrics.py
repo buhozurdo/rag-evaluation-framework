@@ -9,8 +9,10 @@ import pytest
 
 from rag_evaluation.llm import AnthropicJudge, AsyncLLMJudge, CallableJudge, OpenAIJudge
 from rag_evaluation.metrics.generation import (
+    aanswer_correctness,
     aanswer_relevancy,
     afaithfulness,
+    answer_correctness,
     answer_relevancy,
     faithfulness,
     parse_judge_json,
@@ -139,5 +141,42 @@ def test_async_judges_and_generation_metrics() -> None:
         assert (
             await AnthropicJudge(async_client=anthropic_async).acomplete("hi") == '{"score": 0.79}'
         )
+
+    asyncio.run(run())
+
+
+def test_answer_correctness_uses_reference_and_short_circuits() -> None:
+    prompts: list[str] = []
+
+    def fake_llm(prompt: str) -> str:
+        prompts.append(prompt)
+        return '{"score": 0.7, "reason": "Missing one fact."}'
+
+    judge = CallableJudge(fake_llm)
+    result = answer_correctness(
+        "What is the SLA?", "The SLA is 99.9%.", "The uptime SLA is 99.9% monthly.", judge
+    )
+    assert result.name == "answer_correctness"
+    assert result.score == pytest.approx(0.7)
+    assert result.reason == "Missing one fact."
+    assert "Reference Answer:\nThe uptime SLA is 99.9% monthly." in prompts[0]
+
+    empty = answer_correctness("q", "  ", "reference", judge)
+    assert empty.score == 0.0
+    assert len(prompts) == 1
+
+    with pytest.raises(ValueError, match="reference_answer"):
+        answer_correctness("q", "answer", "   ", judge)
+
+
+def test_async_answer_correctness() -> None:
+    async def run() -> None:
+        async def fake_async_llm(_prompt: str) -> str:
+            return '{"score": 0.6}'
+
+        judge = CallableJudge(fake_async_llm)
+        result = await aanswer_correctness("q", "answer", "reference", judge)
+        assert result.score == pytest.approx(0.6)
+        assert (await aanswer_correctness("q", "", "reference", judge)).score == 0.0
 
     asyncio.run(run())
