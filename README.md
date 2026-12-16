@@ -27,6 +27,9 @@ evaluated through a common set of contracts and metrics.
 
 - **Retrieval Evaluation:** Recall@K, Precision@K, MRR, and NDCG.
 - **Generation Evaluation:** Faithfulness and Answer Relevancy.
+- **Reference-Based Evaluation:** Answer Correctness, Context Precision, and Context Recall,
+  scored automatically for cases that define a `reference_answer`.
+- **Async Execution:** `AsyncLLMJudge` and `Evaluator.aevaluate` with bounded concurrency.
 - **Golden Datasets:** Versionable evaluation datasets with expected results.
 - **Regression Testing:** Compare evaluation runs and detect quality degradation.
 - **Quality Gates:** Configurable thresholds for automated CI/CD validation.

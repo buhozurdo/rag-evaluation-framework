@@ -218,3 +218,116 @@ def test_async_evaluator_respects_concurrency_and_supports_sync_and_async_judges
             await Evaluator().aevaluate(dataset, lambda _case: RAGResponse(case_id="bad"))
 
     asyncio.run(run())
+
+
+def _reference_dataset() -> GoldenDataset:
+    return GoldenDataset(
+        name="rag-reference",
+        version="0.2.0",
+        cases=[
+            DatasetCase(
+                id="r1",
+                query="What is the SLA?",
+                expected_doc_ids=["doc-sla"],
+                reference_answer="The uptime SLA is 99.9%.",
+            ),
+            DatasetCase(id="r2", query="Who is on call?", expected_doc_ids=["doc-oncall"]),
+            DatasetCase(
+                id="r3",
+                query="Where are keys rotated?",
+                expected_doc_ids=["doc-keys"],
+                reference_answer="   ",
+            ),
+        ],
+    )
+
+
+def _reference_responses() -> list[RAGResponse]:
+    return [
+        RAGResponse(
+            case_id=case_id,
+            retrieved_doc_ids=[doc_id],
+            contexts=["noise", "The uptime SLA is 99.9%."],
+            answer="The SLA is 99.9%.",
+        )
+        for case_id, doc_id in (("r1", "doc-sla"), ("r2", "doc-oncall"), ("r3", "doc-keys"))
+    ]
+
+
+def _reference_judge_reply(prompt: str) -> str:
+    if "context precision" in prompt:
+        return '{"verdicts": [0, 1], "reason": "second is useful"}'
+    if "context recall" in prompt:
+        return '{"score": 1.0, "reason": "all claims supported"}'
+    if "answer correctness" in prompt:
+        return '{"score": 0.8, "reason": "mostly correct"}'
+    return '{"score": 0.9, "reason": "ok"}'
+
+
+REFERENCE_METRICS = ("answer_correctness", "context_precision", "context_recall")
+
+
+def test_evaluator_scores_reference_metrics_only_for_cases_with_reference() -> None:
+    evaluator = Evaluator(k_values=(1,), judge=CallableJudge(_reference_judge_reply))
+    report = evaluator.evaluate(_reference_dataset(), _reference_responses())
+
+    by_id = {case.case_id: case for case in report.cases}
+    assert by_id["r1"].metrics["answer_correctness"] == pytest.approx(0.8)
+    assert by_id["r1"].metrics["context_precision"] == pytest.approx(0.5)
+    assert by_id["r1"].metrics["context_recall"] == pytest.approx(1.0)
+    assert by_id["r1"].details["context_precision_reason"] == "second is useful"
+    for case_id in ("r2", "r3"):
+        assert not set(REFERENCE_METRICS) & set(by_id[case_id].metrics)
+        assert by_id[case_id].metrics["faithfulness"] == pytest.approx(0.9)
+
+    # Summary averages each metric only over the cases that produced it.
+    assert report.summary["answer_correctness"] == pytest.approx(0.8)
+    assert report.summary["faithfulness"] == pytest.approx(0.9)
+
+    disabled = Evaluator(
+        k_values=(1,),
+        judge=CallableJudge(_reference_judge_reply),
+        include_reference_metrics=False,
+    ).evaluate(_reference_dataset(), _reference_responses())
+    assert not set(REFERENCE_METRICS) & set(disabled.summary)
+
+
+def test_async_evaluator_scores_reference_metrics_with_async_and_sync_judges() -> None:
+    async def run() -> None:
+        calls = 0
+
+        async def async_llm(prompt: str) -> str:
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(0)
+            return _reference_judge_reply(prompt)
+
+        report = await Evaluator(k_values=(1,), judge=CallableJudge(async_llm)).aevaluate(
+            _reference_dataset(), _reference_responses()
+        )
+        assert report.summary["answer_correctness"] == pytest.approx(0.8)
+        assert report.summary["context_precision"] == pytest.approx(0.5)
+        assert report.summary["context_recall"] == pytest.approx(1.0)
+        # 2 base metrics x 3 cases + 3 reference metrics for the single referenced case.
+        assert calls == 9
+
+        class SyncOnlyJudge:
+            def complete(self, prompt: str) -> str:
+                return _reference_judge_reply(prompt)
+
+        fallback = await Evaluator(k_values=(1,), judge=SyncOnlyJudge()).aevaluate(
+            _reference_dataset(), _reference_responses()
+        )
+        assert fallback.summary["context_recall"] == pytest.approx(1.0)
+        assert fallback.cases[0].details["answer_correctness_reason"] == "mostly correct"
+
+    asyncio.run(run())
+
+
+def test_public_api_exports_reference_metrics() -> None:
+    import rag_evaluation
+
+    for name in (*REFERENCE_METRICS, "aanswer_correctness", "acontext_precision",
+                 "acontext_recall", "average_precision"):
+        assert name in rag_evaluation.__all__
+        assert callable(getattr(rag_evaluation, name))
