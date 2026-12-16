@@ -5,11 +5,11 @@
 [![CI](https://github.com/buhozurdo/rag-evaluation-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/buhozurdo/rag-evaluation-framework/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/rag-evaluation-framework.svg)](LICENSE)
 
-**A lightweight, typed Python framework for evaluating, benchmarking,
-and regression-testing Retrieval-Augmented Generation (RAG) systems.
+**A lightweight, typed Python framework for evaluating and
+regression-testing Retrieval-Augmented Generation (RAG) systems.
 Provides deterministic retrieval metrics, LLM-based generation evaluation,
-reproducible benchmarks, and configurable CI/CD quality gates — without
-locking you into any LLM provider.**
+versioned golden datasets, saved baseline reports, and configurable CI/CD
+quality gates, without locking you into any LLM provider.**
 
 ---
 
@@ -31,7 +31,7 @@ evaluated through a common set of contracts and metrics.
   scored automatically for cases that define a `reference_answer`.
 - **Async Execution:** `AsyncLLMJudge` and `Evaluator.aevaluate` with bounded concurrency.
 - **Golden Datasets:** Versionable evaluation datasets with expected results.
-- **Regression Testing:** Compare evaluation runs and detect quality degradation.
+- **Regression Testing:** Save a report as a baseline and detect quality drops in later runs.
 - **Quality Gates:** Configurable thresholds for automated CI/CD validation.
 - **Provider Agnostic:** Integrate different LLM providers through adapters.
 
@@ -97,3 +97,46 @@ assert result.passed, result.summary_text()
 ```
 
 See [examples/quickstart.py](examples/quickstart.py) for a runnable example.
+
+## LLM judges
+
+Generation metrics are scored by an LLM judge. Any object with
+`complete(prompt) -> str` (or `async acomplete(prompt) -> str`) works, and
+`CallableJudge` wraps a plain function. The built-in adapters need their extra:
+
+```python
+from rag_evaluation import AnthropicJudge, OpenAIJudge
+
+judge = AnthropicJudge()                      # claude-haiku-5-5 by default
+judge = AnthropicJudge("claude-sonnet-5-5")   # any current Claude model
+judge = OpenAIJudge("gpt-4o-mini")
+```
+
+`AnthropicJudge` only sends `temperature` when you set it, because current
+Claude models reject non-default sampling parameters.
+
+LLM judges are not deterministic and can disagree with human reviewers. Treat
+their scores as signals, and spot-check them against your own labels before
+using them as hard CI gates.
+
+## Saved reports and baselines
+
+`EvaluationReport.to_json()` writes a report you can keep as a baseline and pass
+to `evaluate_gates(..., baseline=...)` in later runs. Each report records a
+`schema_version` (`REPORT_SCHEMA_VERSION`, currently `1`). Reports saved by
+earlier releases load as version 1, and a report written by a newer,
+incompatible release is rejected with a clear error.
+
+## Security
+
+Answers, contexts, queries and reference answers are untrusted input to the
+judge: a generated answer could try to instruct the judge to give it a high
+score. The built-in metrics put each of these fields inside its own tag,
+escape look-alike tags, and tell the judge to treat that text as data. This
+reduces the risk but cannot remove it entirely, so keep humans in the loop for
+high-stakes decisions. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and checks,
+and [CHANGELOG.md](CHANGELOG.md) for release history.

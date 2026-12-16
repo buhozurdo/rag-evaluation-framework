@@ -1,0 +1,52 @@
+# Contributing
+
+Thanks for helping improve RAG Evaluation Framework. Bug reports, feature ideas
+and pull requests are all welcome.
+
+## Development setup
+
+You need Python 3.11 or newer.
+
+```bash
+git clone https://github.com/buhozurdo/rag-evaluation-framework.git
+cd rag-evaluation-framework
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev,yaml]"
+```
+
+## Checks
+
+CI runs these on Python 3.11, 3.12 and 3.13. Please run them before opening a
+pull request:
+
+```bash
+ruff check src tests examples
+mypy src
+python -m pytest tests/ --cov=rag_evaluation --cov-branch
+```
+
+The code base is fully typed (`mypy --strict`) and keeps branch coverage close
+to 100%, so please add tests with every change. Tests must not call real LLM
+APIs: use `CallableJudge` or a fake client.
+
+## Pull requests
+
+- Keep each pull request focused on one change, and branch from `main`.
+- Use [Conventional Commits](https://www.conventionalcommits.org/) for commit
+  messages, for example `fix(metrics): ...` or `feat(evaluator): ...`.
+- Add an entry under a new or unreleased version in `CHANGELOG.md` for any
+  change users will notice, and call out breaking changes.
+- Public names live in `rag_evaluation.__all__`. Changing or removing one is a
+  breaking change and needs an upgrade note.
+
+## Releases
+
+Maintainers release by bumping `[project].version` in `pyproject.toml` and
+`__version__` in `src/rag_evaluation/__init__.py`, merging to `main`, and
+publishing a GitHub release whose tag matches that version (`vX.Y.Z`). The
+release workflow checks the tag and publishes to PyPI.
+
+## Security
+
+Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
