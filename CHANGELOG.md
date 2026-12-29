@@ -14,6 +14,9 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   report from CI. It exits with 0 when every gate passes, 1 when a gate fails and
   2 when the inputs cannot be checked (missing or invalid file, or a baseline from
   another dataset or version). It does not run your RAG system or call the judge.
+- `GoldenDataset.from_jsonl(path, name=..., version=...)` loads a dataset with one
+  case per line. Errors name the line that failed.
+- Python 3.14 is tested in CI and listed as supported.
 
 ### Changed
 

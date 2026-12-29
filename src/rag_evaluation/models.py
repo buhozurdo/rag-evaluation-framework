@@ -76,6 +76,26 @@ class GoldenDataset(BaseModel):
         raw = Path(path).read_text(encoding="utf-8")
         return cls.model_validate_json(raw)
 
+    @classmethod
+    def from_jsonl(
+        cls, path: str | Path, *, name: str, version: str, description: str = ""
+    ) -> GoldenDataset:
+        """Load a dataset from a JSONL file with one case per line; blank lines are skipped.
+
+        JSONL has no place for dataset fields, so ``name`` and ``version`` are required:
+        they decide whether a saved baseline can be compared with a new report.
+        """
+        cases: list[DatasetCase] = []
+        with Path(path).open(encoding="utf-8") as lines:
+            for number, line in enumerate(lines, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    cases.append(DatasetCase.model_validate_json(line))
+                except ValueError as exc:
+                    raise ValueError(f"Invalid case in {path}, line {number}: {exc}") from exc
+        return cls(name=name, version=version, description=description, cases=cases)
+
     def to_yaml(self, path: str | Path) -> Path:
         """Serialize the dataset to a YAML file (requires PyYAML)."""
         yaml_mod = _load_yaml_module()
