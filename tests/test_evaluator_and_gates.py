@@ -405,3 +405,12 @@ def test_baseline_from_another_dataset_or_version_is_rejected(
     message = str(excinfo.value)
     assert f"'{baseline.dataset_name}' version '{baseline.dataset_version}'" in message
     assert "'docs' version '1.0.0'" in message
+
+
+@pytest.mark.parametrize("score", [float("nan"), float("inf")])
+@pytest.mark.parametrize("broken", ["current", "baseline"])
+def test_non_finite_scores_are_rejected(score: float, broken: str) -> None:
+    reports = {"current": _report(0.9), "baseline": _report(0.9), broken: _report(score)}
+    gate = QualityGate(metric="mrr", min_score=0.8, max_regression=0.05)
+    with pytest.raises(ValueError, match=f"'mrr' in the {broken} report is not a finite"):
+        evaluate_gates(reports["current"], [gate], baseline=reports["baseline"])

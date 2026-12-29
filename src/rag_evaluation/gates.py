@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, model_validator
@@ -76,6 +77,13 @@ def _require_same_dataset(current: EvaluationReport, baseline: EvaluationReport)
         )
 
 
+def _require_finite_scores(report: EvaluationReport, label: str) -> None:
+    """Every comparison with NaN is false, so a gate would pass without a valid score."""
+    for metric, score in report.summary.items():
+        if not math.isfinite(score):
+            raise ValueError(f"Score for '{metric}' in the {label} report is not a finite number.")
+
+
 def evaluate_gates(
     current: EvaluationReport,
     gates: Sequence[QualityGate],
@@ -84,10 +92,13 @@ def evaluate_gates(
     """Validate ``current`` against configured quality gates and optional ``baseline``.
 
     Raises ``ValueError`` if ``baseline`` was built from another dataset or dataset
-    version, because the two sets of scores are not comparable.
+    version, because the two sets of scores are not comparable, or if a summary score
+    in either report is NaN or infinite.
     """
     deltas: dict[str, float] = {}
+    _require_finite_scores(current, "current")
     if baseline is not None:
+        _require_finite_scores(baseline, "baseline")
         _require_same_dataset(current, baseline)
         for metric, curr_val in current.summary.items():
             if metric in baseline.summary:

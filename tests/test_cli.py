@@ -134,6 +134,28 @@ def test_exit_2_explains_invalid_gates(
     assert expected in err.partition("gates.toml")[2]
 
 
+def test_exit_2_when_a_score_is_not_a_number(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = tmp_path / "report.json"
+    report.write_text(
+        '{"dataset_name": "docs", "dataset_version": "1", "run_id": "r", "summary": {"mrr": NaN}}',
+        encoding="utf-8",
+    )
+    gates = _save_gates(tmp_path, "[gates]\nmrr = { min_score = 0.8 }\n")
+    assert main(["check", str(report), "--gates", gates]) == 2
+    assert "not a finite number" in capsys.readouterr().err
+
+
+def test_exit_2_when_gates_file_is_nested_too_deeply(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = _save_report(tmp_path / "report.json", recall=0.90)
+    gates = _save_gates(tmp_path, f"gates = {'[' * 5000}{']' * 5000}\n")
+    assert main(["check", report, "--gates", gates]) == 2
+    assert "gates.toml" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("argv", [[], ["check"], ["check", "report.json"]])
 def test_exit_2_on_missing_arguments(argv: list[str]) -> None:
     with pytest.raises(SystemExit) as excinfo:

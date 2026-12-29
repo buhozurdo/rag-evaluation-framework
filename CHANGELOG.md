@@ -30,6 +30,8 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 - Quality gates no longer fail because of floating-point rounding when a score
   drops by exactly `max_regression` (for example 0.90 to 0.85 with an allowed drop
   of 0.05) or an average equals `min_score`.
+- `evaluate_gates` raises `ValueError` when a report contains a NaN or infinite
+  score. NaN used to pass every gate.
 
 ## [0.4.0] - 2026-12-16
 

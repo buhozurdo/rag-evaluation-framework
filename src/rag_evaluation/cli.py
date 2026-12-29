@@ -68,7 +68,7 @@ def _load_gates(path: Path) -> list[QualityGate]:
             )
             for metric, settings in parsed.gates.items()
         ]
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:  # tomllib recurses on nested values
         raise _UsageError(f"cannot read gates '{path}': {_describe(exc)}") from exc
 
 
