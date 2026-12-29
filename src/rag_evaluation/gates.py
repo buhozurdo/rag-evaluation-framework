@@ -63,14 +63,32 @@ class RegressionReport(BaseModel):
         return "\n".join(lines)
 
 
+def _require_same_dataset(current: EvaluationReport, baseline: EvaluationReport) -> None:
+    if (current.dataset_name, current.dataset_version) != (
+        baseline.dataset_name,
+        baseline.dataset_version,
+    ):
+        raise ValueError(
+            f"Baseline was built from dataset '{baseline.dataset_name}' version "
+            f"'{baseline.dataset_version}', but the current report uses "
+            f"'{current.dataset_name}' version '{current.dataset_version}'. "
+            "Rebuild the baseline with the current dataset."
+        )
+
+
 def evaluate_gates(
     current: EvaluationReport,
     gates: Sequence[QualityGate],
     baseline: EvaluationReport | None = None,
 ) -> RegressionReport:
-    """Validate ``current`` against configured quality gates and optional ``baseline``."""
+    """Validate ``current`` against configured quality gates and optional ``baseline``.
+
+    Raises ``ValueError`` if ``baseline`` was built from another dataset or dataset
+    version, because the two sets of scores are not comparable.
+    """
     deltas: dict[str, float] = {}
     if baseline is not None:
+        _require_same_dataset(current, baseline)
         for metric, curr_val in current.summary.items():
             if metric in baseline.summary:
                 deltas[metric] = curr_val - baseline.summary[metric]

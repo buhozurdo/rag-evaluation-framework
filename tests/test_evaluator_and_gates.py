@@ -389,3 +389,19 @@ def test_average_equal_to_min_score_passes() -> None:
     gate = QualityGate(metric="mrr", min_score=0.7)
     assert evaluate_gates(_report(average), [gate]).passed
     assert not evaluate_gates(_report(0.6999), [gate]).passed
+
+
+@pytest.mark.parametrize(
+    "baseline",
+    [_report(0.9, name="other-docs"), _report(0.9, version="2.0.0")],
+    ids=["other-name", "other-version"],
+)
+def test_baseline_from_another_dataset_or_version_is_rejected(
+    baseline: EvaluationReport,
+) -> None:
+    gate = QualityGate(metric="mrr", min_score=0.5)
+    with pytest.raises(ValueError, match="Baseline was built from dataset") as excinfo:
+        evaluate_gates(_report(0.9), [gate], baseline=baseline)
+    message = str(excinfo.value)
+    assert f"'{baseline.dataset_name}' version '{baseline.dataset_version}'" in message
+    assert "'docs' version '1.0.0'" in message

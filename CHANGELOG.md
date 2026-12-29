@@ -8,6 +8,13 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `evaluate_gates` raises `ValueError` when the baseline was built
+  from a dataset with another name or version. It used to compare them silently.
+  **Upgrade note:** rebuild the baseline whenever you change the dataset name or
+  version.
+
 ### Fixed
 
 - Quality gates no longer fail because of floating-point rounding when a score
