@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 a minor release (0.x.0) may contain breaking changes; they are listed under
 **Changed** with upgrade notes.
 
+## [Unreleased]
+
+### Fixed
+
+- Quality gates no longer fail because of floating-point rounding when a score
+  drops by exactly `max_regression` (for example 0.90 to 0.85 with an allowed drop
+  of 0.05) or an average equals `min_score`.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
@@ -108,6 +116,7 @@ Tagged on GitHub only. Superseded by 0.2.2.
 - `Evaluator` and quality gates (`QualityGate`, `evaluate_gates`) with baseline
   regression checks.
 
+[Unreleased]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.4.0...HEAD
 [0.4.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.1.0...v0.2.2

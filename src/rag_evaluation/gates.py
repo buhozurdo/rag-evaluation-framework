@@ -8,6 +8,9 @@ from pydantic import BaseModel, Field, model_validator
 
 from rag_evaluation.models import EvaluationReport
 
+_TOLERANCE = 1e-9
+"""Slack for floating-point noise, so 0.90 -> 0.85 counts as a drop of exactly 0.05."""
+
 
 class QualityGate(BaseModel):
     """Threshold and regression policy for a single evaluation metric."""
@@ -86,7 +89,7 @@ def evaluate_gates(
         if current_score is None:
             reasons.append(f"Metric '{gate.metric}' missing from current evaluation summary.")
         else:
-            if gate.min_score is not None and current_score < gate.min_score:
+            if gate.min_score is not None and current_score < gate.min_score - _TOLERANCE:
                 reasons.append(
                     f"Score {current_score:.4f} is below minimum threshold {gate.min_score:.4f}."
                 )
@@ -99,7 +102,7 @@ def evaluate_gates(
                     reasons.append(
                         f"Metric '{gate.metric}' missing from baseline evaluation summary."
                     )
-                elif delta is not None and delta < -gate.max_regression:
+                elif delta is not None and delta < -gate.max_regression - _TOLERANCE:
                     reasons.append(
                         f"Regression {delta:+.4f} exceeds allowed drop -{gate.max_regression:.4f}."
                     )

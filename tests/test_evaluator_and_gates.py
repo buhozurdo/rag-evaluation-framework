@@ -9,7 +9,7 @@ import pytest
 from rag_evaluation.evaluator import Evaluator
 from rag_evaluation.gates import QualityGate, evaluate_gates
 from rag_evaluation.llm import CallableJudge
-from rag_evaluation.models import DatasetCase, GoldenDataset, RAGResponse
+from rag_evaluation.models import DatasetCase, EvaluationReport, GoldenDataset, RAGResponse
 
 
 def _sample_dataset() -> GoldenDataset:
@@ -355,3 +355,37 @@ def test_evaluator_optional_retrieval_metrics_and_cases_without_relevance() -> N
     async_report = asyncio.run(evaluator.aevaluate(dataset, responses))
     assert async_report.summary == report.summary
     assert "latency_ms" not in async_report.cases[0].details
+
+
+def _report(
+    score: float, *, name: str = "docs", version: str = "1.0.0"
+) -> EvaluationReport:
+    return EvaluationReport(
+        dataset_name=name, dataset_version=version, run_id="r", summary={"mrr": score}
+    )
+
+
+@pytest.mark.parametrize(
+    ("baseline", "current", "allowed"),
+    [(0.90, 0.85, 0.05), (0.80, 0.70, 0.10), (1.0, 0.98, 0.02), (0.85, 0.80, 0.05)],
+)
+def test_drop_equal_to_max_regression_passes(
+    baseline: float, current: float, allowed: float
+) -> None:
+    gate = QualityGate(metric="mrr", max_regression=allowed)
+    result = evaluate_gates(_report(current), [gate], baseline=_report(baseline))
+    assert result.passed, result.summary_text()
+
+
+def test_drop_just_over_max_regression_fails() -> None:
+    gate = QualityGate(metric="mrr", max_regression=0.05)
+    result = evaluate_gates(_report(0.8499), [gate], baseline=_report(0.90))
+    assert not result.passed
+
+
+def test_average_equal_to_min_score_passes() -> None:
+    average = sum([0.7, 0.7, 0.7]) / 3
+    assert average < 0.7  # floating-point noise from averaging, not a lower score
+    gate = QualityGate(metric="mrr", min_score=0.7)
+    assert evaluate_gates(_report(average), [gate]).passed
+    assert not evaluate_gates(_report(0.6999), [gate]).passed
