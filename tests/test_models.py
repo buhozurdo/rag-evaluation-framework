@@ -98,3 +98,41 @@ def test_evaluation_report_schema_version_round_trips_and_guards(tmp_path: Path)
     )
     with pytest.raises(ValueError, match="newer than the supported version"):
         EvaluationReport.from_json(future)
+
+
+def test_golden_dataset_loads_one_case_per_jsonl_line(tmp_path: Path) -> None:
+    path = tmp_path / "golden.jsonl"
+    # U+2028 is legal unescaped inside a JSON string and must not split the line.
+    path.write_text(
+        '{"id": "c1", "query": "¿Cómo\u2028reinicio?", "expected_doc_ids": ["doc-1"]}\n'
+        "\n"
+        '{"id": "c2", "query": "Second?"}',
+        encoding="utf-8",
+    )
+
+    dataset = GoldenDataset.from_jsonl(path, name="faq", version="1.2.0", description="FAQ")
+
+    assert dataset == GoldenDataset(
+        name="faq",
+        version="1.2.0",
+        description="FAQ",
+        cases=[
+            DatasetCase(id="c1", query="¿Cómo\u2028reinicio?", expected_doc_ids=["doc-1"]),
+            DatasetCase(id="c2", query="Second?"),
+        ],
+    )
+
+
+@pytest.mark.parametrize("bad_line", ["{not json", '{"id": "c2"}', "[]"])
+def test_golden_dataset_jsonl_error_names_the_line(tmp_path: Path, bad_line: str) -> None:
+    path = tmp_path / "golden.jsonl"
+    path.write_text(f'{{"id": "c1", "query": "Q?"}}\n\n{bad_line}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"golden\.jsonl, line 3: "):
+        GoldenDataset.from_jsonl(path, name="faq", version="1.0.0")
+
+
+def test_golden_dataset_jsonl_rejects_duplicate_ids(tmp_path: Path) -> None:
+    path = tmp_path / "golden.jsonl"
+    path.write_text('{"id": "c1", "query": "Q?"}\n' * 2, encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate case id 'c1'"):
+        GoldenDataset.from_jsonl(path, name="faq", version="1.0.0")

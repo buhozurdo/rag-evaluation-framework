@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 a minor release (0.x.0) may contain breaking changes; they are listed under
 **Changed** with upgrade notes.
 
+## [Unreleased]
+
+### Added
+
+- `rag-regress check REPORT --gates gates.toml [--baseline FILE]` checks a saved
+  report from CI. It exits with 0 when every gate passes, 1 when a gate fails and
+  2 when the inputs cannot be checked (missing or invalid file, or a baseline from
+  another dataset or version). It does not run your RAG system or call the judge.
+- `GoldenDataset.from_jsonl(path, name=..., version=...)` loads a dataset with one
+  case per line. Errors name the line that failed.
+- Python 3.14 is tested in CI and listed as supported.
+
+### Changed
+
+- **Breaking:** `evaluate_gates` raises `ValueError` when the baseline was built
+  from a dataset with another name or version. It used to compare them silently.
+  **Upgrade note:** rebuild the baseline whenever you change the dataset name or
+  version.
+
+### Fixed
+
+- Quality gates no longer fail because of floating-point rounding when a score
+  drops by exactly `max_regression` (for example 0.90 to 0.85 with an allowed drop
+  of 0.05) or an average equals `min_score`.
+- `evaluate_gates` raises `ValueError` when a report contains a NaN or infinite
+  score. NaN used to pass every gate.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
@@ -108,6 +135,7 @@ Tagged on GitHub only. Superseded by 0.2.2.
 - `Evaluator` and quality gates (`QualityGate`, `evaluate_gates`) with baseline
   regression checks.
 
+[Unreleased]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.4.0...HEAD
 [0.4.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.1.0...v0.2.2

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, model_validator
 
 from rag_evaluation.models import EvaluationReport
+
+_TOLERANCE = 1e-9
+"""Slack for floating-point noise, so 0.90 -> 0.85 counts as a drop of exactly 0.05."""
 
 
 class QualityGate(BaseModel):
@@ -60,14 +64,42 @@ class RegressionReport(BaseModel):
         return "\n".join(lines)
 
 
+def _require_same_dataset(current: EvaluationReport, baseline: EvaluationReport) -> None:
+    if (current.dataset_name, current.dataset_version) != (
+        baseline.dataset_name,
+        baseline.dataset_version,
+    ):
+        raise ValueError(
+            f"Baseline was built from dataset '{baseline.dataset_name}' version "
+            f"'{baseline.dataset_version}', but the current report uses "
+            f"'{current.dataset_name}' version '{current.dataset_version}'. "
+            "Rebuild the baseline with the current dataset."
+        )
+
+
+def _require_finite_scores(report: EvaluationReport, label: str) -> None:
+    """Every comparison with NaN is false, so a gate would pass without a valid score."""
+    for metric, score in report.summary.items():
+        if not math.isfinite(score):
+            raise ValueError(f"Score for '{metric}' in the {label} report is not a finite number.")
+
+
 def evaluate_gates(
     current: EvaluationReport,
     gates: Sequence[QualityGate],
     baseline: EvaluationReport | None = None,
 ) -> RegressionReport:
-    """Validate ``current`` against configured quality gates and optional ``baseline``."""
+    """Validate ``current`` against configured quality gates and optional ``baseline``.
+
+    Raises ``ValueError`` if ``baseline`` was built from another dataset or dataset
+    version, because the two sets of scores are not comparable, or if a summary score
+    in either report is NaN or infinite.
+    """
     deltas: dict[str, float] = {}
+    _require_finite_scores(current, "current")
     if baseline is not None:
+        _require_finite_scores(baseline, "baseline")
+        _require_same_dataset(current, baseline)
         for metric, curr_val in current.summary.items():
             if metric in baseline.summary:
                 deltas[metric] = curr_val - baseline.summary[metric]
@@ -86,7 +118,7 @@ def evaluate_gates(
         if current_score is None:
             reasons.append(f"Metric '{gate.metric}' missing from current evaluation summary.")
         else:
-            if gate.min_score is not None and current_score < gate.min_score:
+            if gate.min_score is not None and current_score < gate.min_score - _TOLERANCE:
                 reasons.append(
                     f"Score {current_score:.4f} is below minimum threshold {gate.min_score:.4f}."
                 )
@@ -99,7 +131,7 @@ def evaluate_gates(
                     reasons.append(
                         f"Metric '{gate.metric}' missing from baseline evaluation summary."
                     )
-                elif delta is not None and delta < -gate.max_regression:
+                elif delta is not None and delta < -gate.max_regression - _TOLERANCE:
                     reasons.append(
                         f"Regression {delta:+.4f} exceeds allowed drop -{gate.max_regression:.4f}."
                     )
