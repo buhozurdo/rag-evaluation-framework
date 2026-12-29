@@ -8,6 +8,13 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 
 ## [Unreleased]
 
+### Added
+
+- `rag-regress check REPORT --gates gates.toml [--baseline FILE]` checks a saved
+  report from CI. It exits with 0 when every gate passes, 1 when a gate fails and
+  2 when the inputs cannot be checked (missing or invalid file, or a baseline from
+  another dataset or version). It does not run your RAG system or call the judge.
+
 ### Changed
 
 - **Breaking:** `evaluate_gates` raises `ValueError` when the baseline was built
