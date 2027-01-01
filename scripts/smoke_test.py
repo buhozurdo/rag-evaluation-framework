@@ -8,6 +8,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import tempfile
+from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
 
@@ -24,6 +25,7 @@ def main() -> None:
     location = Path(rag_evaluation.__file__).resolve()
     assert ROOT / "src" not in location.parents, f"this is the source tree: {location}"
     assert files("rag_evaluation").joinpath("py.typed").is_file()
+    assert version("rag-evaluation-framework") == rag_evaluation.__version__
 
     with tempfile.TemporaryDirectory() as folder:
         for example in ("quickstart.py", "custom_metrics.py"):

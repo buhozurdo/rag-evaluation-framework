@@ -2,14 +2,14 @@
 
 ## Supported versions
 
-Security fixes go into the latest minor release. While the project is below
-1.0.0, older minor releases are not patched; please upgrade to the newest
-version.
+Security fixes go into the latest minor release of the current major version.
+Releases before 1.0.0 are not patched; please upgrade. The
+[changelog](CHANGELOG.md) has the upgrade steps.
 
 | Version | Supported |
 |---------|-----------|
-| 0.4.x   | Yes       |
-| < 0.4   | No        |
+| 1.x     | Latest minor release |
+| < 1.0   | No        |
 
 ## Reporting a vulnerability
 

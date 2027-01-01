@@ -51,10 +51,15 @@ APIs: use `CallableJudge` or a fake client.
 
 ## Releases
 
-Maintainers release by bumping `[project].version` in `pyproject.toml` and
-`__version__` in `src/rag_evaluation/__init__.py`, merging to `main`, and
-publishing a GitHub release whose tag matches that version (`vX.Y.Z`). The
-release workflow checks the tag and publishes to PyPI.
+1. Pick the version with the table in [docs/api.md](docs/api.md#what-each-release-can-change).
+2. In a pull request, set `__version__` in `src/rag_evaluation/__init__.py`. It is the
+   only place that holds the version. Give the changelog section its version and date.
+3. Merge it to `main` and wait for CI.
+4. Publish a GitHub release on that commit with the tag `vX.Y.Z`.
+
+The release workflow then checks the tag and the changelog, runs the tests, installs the
+built packages in a clean environment, and only then publishes to PyPI. A version cannot be
+uploaded to PyPI twice. If a release is broken, yank it there and publish a new patch.
 
 ## Security
 
