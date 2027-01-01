@@ -49,10 +49,13 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 - `judge_agreement` compares a judge metric with human labels: agreement, Cohen's kappa,
   bias, and the cases where they differ. See the
   [judge validation guide](docs/judge-validation.md).
-- Python 3.14 is tested in CI and listed as supported.
+- Python 3.14 is supported. CI also covers Windows, macOS, and the oldest and newest
+  supported versions of each dependency. See [compatibility](docs/compatibility.md).
 
 ### Changed
 
+- The `openai` extra needs `openai>=1.55.3` and the `anthropic` extra needs
+  `anthropic>=0.40`. Older versions crash with current releases of `httpx`.
 - **Breaking:** `evaluate_gates` raises `ValueError` when the baseline was built
   from a dataset with another name or version. It used to compare them silently.
   **Upgrade note:** rebuild the baseline whenever you change the dataset name or

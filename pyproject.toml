@@ -46,11 +46,11 @@ dependencies = [
 
 # Optional LLM provider integrations
 openai = [
-    "openai>=1.0"
+    "openai>=1.55.3"
 ]
 
 anthropic = [
-    "anthropic>=0.30"
+    "anthropic>=0.40"
 ]
 
 # Optional dataset configuration support

@@ -17,7 +17,7 @@ pip install -e ".[dev,yaml]"
 
 ## Checks
 
-CI runs these on Python 3.11, 3.12, 3.13 and 3.14. Please run them before opening a
+CI runs these on Python 3.11 to 3.14, and on Linux, Windows and macOS. Please run them before opening a
 pull request:
 
 ```bash
@@ -26,11 +26,11 @@ mypy src
 python -m pytest tests/ --cov=rag_evaluation --cov-branch
 ```
 
-The end-to-end tests run against the real LangGraph and `ai-rag-common-framework`
-packages, which are not part of the `dev` extra:
+The integration tests run against real packages that are not part of the `dev` extra.
+They need no API keys:
 
 ```bash
-pip install langgraph ai-rag-common-framework
+pip install langgraph ai-rag-common-framework openai anthropic
 python -m pytest integration_tests
 ```
 
