@@ -1,0 +1,449 @@
+{
+  "rag_evaluation": {
+    "AnthropicJudge": {
+      "init": [
+        "model=",
+        "*client=",
+        "*async_client=",
+        "*max_tokens=",
+        "*temperature=",
+        "*timeout=",
+        "*max_retries="
+      ],
+      "acomplete": [
+        "prompt"
+      ],
+      "complete": [
+        "prompt"
+      ],
+      "usage": "property"
+    },
+    "AsyncLLMJudge": {
+      "acomplete": [
+        "prompt"
+      ]
+    },
+    "AsyncMetric": {
+      "ascore": [
+        "case",
+        "response"
+      ]
+    },
+    "CallableJudge": {
+      "init": [
+        "fn"
+      ],
+      "acomplete": [
+        "prompt"
+      ],
+      "complete": [
+        "prompt"
+      ]
+    },
+    "CallableMetric": {
+      "init": [
+        "name",
+        "fn"
+      ],
+      "ascore": [
+        "case",
+        "response"
+      ],
+      "score": [
+        "case",
+        "response"
+      ]
+    },
+    "CaseEvaluation": {
+      "fields": [
+        "case_id",
+        "metrics=",
+        "details=",
+        "error="
+      ]
+    },
+    "DatasetCase": {
+      "fields": [
+        "id",
+        "query",
+        "expected_doc_ids=",
+        "relevance_scores=",
+        "reference_answer=",
+        "metadata="
+      ]
+    },
+    "EvaluationReport": {
+      "fields": [
+        "schema_version=",
+        "dataset_name",
+        "dataset_version",
+        "run_id",
+        "created_at=",
+        "summary=",
+        "cases=",
+        "metadata="
+      ],
+      "failed_case_ids": "property",
+      "from_json": [
+        "path"
+      ],
+      "to_json": [
+        "path"
+      ]
+    },
+    "Evaluator": {
+      "init": [
+        "*k_values=",
+        "*judge=",
+        "*include_mrr=",
+        "*include_ndcg=",
+        "*include_reference_metrics=",
+        "*metrics=",
+        "*judge_retries="
+      ],
+      "aevaluate": [
+        "dataset",
+        "responses_or_pipeline",
+        "*run_id=",
+        "*metadata=",
+        "*max_concurrency=",
+        "*continue_on_error="
+      ],
+      "evaluate": [
+        "dataset",
+        "responses_or_pipeline",
+        "*run_id=",
+        "*metadata=",
+        "*continue_on_error="
+      ]
+    },
+    "GateResult": {
+      "fields": [
+        "metric",
+        "passed",
+        "current_score=",
+        "baseline_score=",
+        "delta=",
+        "reasons="
+      ]
+    },
+    "GoldenDataset": {
+      "fields": [
+        "name",
+        "version=",
+        "description=",
+        "cases="
+      ],
+      "from_json": [
+        "path"
+      ],
+      "from_jsonl": [
+        "path",
+        "*name",
+        "*version",
+        "*description="
+      ],
+      "from_yaml": [
+        "path"
+      ],
+      "to_json": [
+        "path"
+      ],
+      "to_yaml": [
+        "path"
+      ]
+    },
+    "JudgeAgreement": {
+      "fields": [
+        "metric",
+        "threshold",
+        "cases",
+        "agreement",
+        "kappa",
+        "mean_absolute_error",
+        "bias",
+        "false_passes",
+        "false_failures"
+      ]
+    },
+    "JudgeUsage": {
+      "init": [
+        "input_tokens=",
+        "output_tokens="
+      ]
+    },
+    "LLMJudge": {
+      "complete": [
+        "prompt"
+      ]
+    },
+    "Metric": {
+      "score": [
+        "case",
+        "response"
+      ]
+    },
+    "MetricResult": {
+      "fields": [
+        "name",
+        "score",
+        "reason="
+      ]
+    },
+    "OpenAIJudge": {
+      "init": [
+        "model=",
+        "*client=",
+        "*async_client=",
+        "*temperature=",
+        "*timeout=",
+        "*max_retries="
+      ],
+      "acomplete": [
+        "prompt"
+      ],
+      "complete": [
+        "prompt"
+      ],
+      "usage": "property"
+    },
+    "QualityGate": {
+      "fields": [
+        "metric",
+        "min_score=",
+        "max_regression="
+      ]
+    },
+    "RAGResponse": {
+      "fields": [
+        "case_id",
+        "retrieved_doc_ids=",
+        "contexts=",
+        "answer=",
+        "latency_ms=",
+        "metadata="
+      ]
+    },
+    "REPORT_SCHEMA_VERSION": "int",
+    "RegressionReport": {
+      "fields": [
+        "passed",
+        "gates=",
+        "deltas=",
+        "errors=",
+        "warnings="
+      ],
+      "summary_text": [],
+      "to_markdown": []
+    },
+    "RunComparison": {
+      "fields": [
+        "labels",
+        "metrics=",
+        "statistics=",
+        "failed_cases="
+      ],
+      "to_markdown": []
+    },
+    "StateAdapter": {
+      "init": [
+        "*answer=",
+        "*documents=",
+        "*doc_id=",
+        "*doc_ids="
+      ],
+      "awrap": [
+        "invoke"
+      ],
+      "to_response": [
+        "case_id",
+        "state",
+        "*latency_ms="
+      ],
+      "wrap": [
+        "invoke"
+      ]
+    },
+    "__version__": "str",
+    "aanswer_correctness": [
+      "query",
+      "answer",
+      "reference_answer",
+      "judge"
+    ],
+    "aanswer_relevancy": [
+      "query",
+      "answer",
+      "judge"
+    ],
+    "acontext_precision": [
+      "query",
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "acontext_recall": [
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "afaithfulness": [
+      "answer",
+      "contexts",
+      "judge"
+    ],
+    "answer_correctness": [
+      "query",
+      "answer",
+      "reference_answer",
+      "judge"
+    ],
+    "answer_relevancy": [
+      "query",
+      "answer",
+      "judge"
+    ],
+    "average_precision": [
+      "relevance"
+    ],
+    "compare_reports": [
+      "reports"
+    ],
+    "context_precision": [
+      "query",
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "context_recall": [
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "evaluate_gates": [
+      "current",
+      "gates",
+      "baseline=",
+      "*max_failed_cases="
+    ],
+    "faithfulness": [
+      "answer",
+      "contexts",
+      "judge"
+    ],
+    "judge_agreement": [
+      "report",
+      "metric",
+      "labels",
+      "*threshold="
+    ],
+    "mrr": [
+      "retrieved_ids",
+      "relevant_ids",
+      "k="
+    ],
+    "ndcg_at_k": [
+      "retrieved_ids",
+      "relevant_ids=",
+      "k=",
+      "relevance_scores="
+    ],
+    "precision_at_k": [
+      "retrieved_ids",
+      "relevant_ids",
+      "k="
+    ],
+    "recall_at_k": [
+      "retrieved_ids",
+      "relevant_ids",
+      "k="
+    ]
+  },
+  "rag_evaluation.metrics": {
+    "aanswer_correctness": [
+      "query",
+      "answer",
+      "reference_answer",
+      "judge"
+    ],
+    "aanswer_relevancy": [
+      "query",
+      "answer",
+      "judge"
+    ],
+    "acontext_precision": [
+      "query",
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "acontext_recall": [
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "afaithfulness": [
+      "answer",
+      "contexts",
+      "judge"
+    ],
+    "answer_correctness": [
+      "query",
+      "answer",
+      "reference_answer",
+      "judge"
+    ],
+    "answer_relevancy": [
+      "query",
+      "answer",
+      "judge"
+    ],
+    "average_precision": [
+      "relevance"
+    ],
+    "context_precision": [
+      "query",
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "context_recall": [
+      "contexts",
+      "reference_answer",
+      "judge"
+    ],
+    "faithfulness": [
+      "answer",
+      "contexts",
+      "judge"
+    ],
+    "mrr": [
+      "retrieved_ids",
+      "relevant_ids",
+      "k="
+    ],
+    "ndcg_at_k": [
+      "retrieved_ids",
+      "relevant_ids=",
+      "k=",
+      "relevance_scores="
+    ],
+    "parse_judge_json": [
+      "raw"
+    ],
+    "parse_judge_verdicts": [
+      "raw",
+      "expected"
+    ],
+    "precision_at_k": [
+      "retrieved_ids",
+      "relevant_ids",
+      "k="
+    ],
+    "recall_at_k": [
+      "retrieved_ids",
+      "relevant_ids",
+      "k="
+    ]
+  }
+}

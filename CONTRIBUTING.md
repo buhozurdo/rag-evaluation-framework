@@ -45,8 +45,9 @@ APIs: use `CallableJudge` or a fake client.
   messages, for example `fix(metrics): ...` or `feat(evaluator): ...`.
 - Add an entry under a new or unreleased version in `CHANGELOG.md` for any
   change users will notice, and call out breaking changes.
-- Public names live in `rag_evaluation.__all__`. Changing or removing one is a
-  breaking change and needs an upgrade note.
+- [docs/api.md](docs/api.md) says what is public and what each release can change. If you
+  change the public API, add the name there and run `python tests/test_public_api.py` to
+  update the recorded contract. A breaking change needs an upgrade note.
 
 ## Releases
 
