@@ -47,3 +47,10 @@ def non_negative_number(value: Any, name: str) -> float:
     if isinstance(value, bool) or not math.isfinite(value) or value < 0.0:
         raise ValueError(f"{name} must be >= 0 and finite, got {value!r}.")
     return float(value)
+
+
+def unit_number(value: Any, name: str) -> float:
+    """Return ``value`` as a ``float`` from 0 to 1, or raise ``ValueError``."""
+    if isinstance(value, bool) or not 0.0 <= value <= 1.0:
+        raise ValueError(f"{name} must be a number from 0 to 1, got {value!r}.")
+    return float(value)

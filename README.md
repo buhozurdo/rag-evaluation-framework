@@ -108,6 +108,7 @@ See [examples/quickstart.py](https://github.com/buhozurdo/rag-evaluation-framewo
 - [LangGraph](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/langgraph.md) and
   [ai-rag-common-framework](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/ai-rag-common-framework.md)
 - [Custom metrics](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/custom-metrics.md)
+- [Checking the judge against people](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/judge-validation.md)
 
 ## LLM judges
 
@@ -127,8 +128,8 @@ judge = OpenAIJudge("gpt-4o-mini")
 Claude models reject non-default sampling parameters.
 
 LLM judges are not deterministic and can disagree with human reviewers. Treat
-their scores as signals, and spot-check them against your own labels before
-using them as hard CI gates.
+their scores as signals, and [compare them with your own labels](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/judge-validation.md)
+before using them as hard CI gates.
 
 ## Custom metrics
 

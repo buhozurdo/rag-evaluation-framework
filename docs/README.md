@@ -15,3 +15,4 @@ Integrations:
 Going further:
 
 - [Custom metrics](custom-metrics.md)
+- [Checking the judge against people](judge-validation.md)
