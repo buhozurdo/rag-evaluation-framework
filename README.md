@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/rag-evaluation-framework.svg)](https://pypi.org/project/rag-evaluation-framework/)
 [![Python](https://img.shields.io/pypi/pyversions/rag-evaluation-framework.svg)](https://pypi.org/project/rag-evaluation-framework/)
 [![CI](https://github.com/buhozurdo/rag-evaluation-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/buhozurdo/rag-evaluation-framework/actions/workflows/ci.yml)
-[![License](https://img.shields.io/pypi/l/rag-evaluation-framework.svg)](LICENSE)
+[![License](https://img.shields.io/pypi/l/rag-evaluation-framework.svg)](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/LICENSE)
 
 **A lightweight, typed Python framework for evaluating and
 regression-testing Retrieval-Augmented Generation (RAG) systems.
@@ -97,7 +97,16 @@ result = evaluate_gates(report, gates)
 assert result.passed, result.summary_text()
 ```
 
-See [examples/quickstart.py](examples/quickstart.py) for a runnable example.
+See [examples/quickstart.py](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/examples/quickstart.py) for a runnable example.
+
+## Documentation
+
+- [Quickstart](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/quickstart.md)
+- [Golden datasets](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/golden-datasets.md)
+- [Quality gates in CI](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/ci-gates.md)
+- [LangGraph](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/langgraph.md) and
+  [ai-rag-common-framework](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/ai-rag-common-framework.md)
+- [Custom metrics](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/custom-metrics.md)
 
 ## LLM judges
 
@@ -137,7 +146,7 @@ evaluator = Evaluator(metrics=[CallableMetric("concise", concise)])
 
 Custom metrics show up in the report and can be used in `QualityGate`s. Names must
 be unique and cannot reuse a built-in metric name. A metric that needs an LLM judge
-takes it in its own constructor. See the [custom metrics guide](docs/custom-metrics.md).
+takes it in its own constructor. See the [custom metrics guide](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/custom-metrics.md).
 
 ## Evaluating an existing pipeline
 
@@ -152,7 +161,9 @@ pipeline = adapter.wrap(lambda case: graph.invoke({"question": case.query}))
 report = Evaluator().evaluate(dataset, pipeline)
 ```
 
-Use `adapter.awrap` with `graph.ainvoke` and `Evaluator.aevaluate`. Every argument is
+See the [LangGraph](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/langgraph.md) and
+[ai-rag-common-framework](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/ai-rag-common-framework.md)
+guides. Use `adapter.awrap` with `graph.ainvoke` and `Evaluator.aevaluate`. Every argument is
 optional: without them the adapter tries common field names and raises an error that
 lists the available fields when none matches.
 
@@ -171,9 +182,9 @@ judge: a generated answer could try to instruct the judge to give it a high
 score. The built-in metrics put each of these fields inside its own tag,
 escape look-alike tags, and tell the judge to treat that text as data. This
 reduces the risk but cannot remove it entirely, so keep humans in the loop for
-high-stakes decisions. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+high-stakes decisions. To report a vulnerability, see [SECURITY.md](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/SECURITY.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and checks,
-and [CHANGELOG.md](CHANGELOG.md) for release history.
+See [CONTRIBUTING.md](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/CONTRIBUTING.md) for the development setup and checks,
+and [CHANGELOG.md](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/CHANGELOG.md) for release history.

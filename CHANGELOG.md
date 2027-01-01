@@ -21,7 +21,9 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   `RAGResponse`, with no extra dependency. `wrap` and `awrap` make a pipeline that
   `evaluate` and `aevaluate` accept, and record its latency. A missing field or a
   document without an id is an error, so it cannot pass as a zero score.
-- [Custom metrics guide](docs/custom-metrics.md) with a runnable example, tested in CI.
+- [User guides](docs/README.md): quickstart, golden datasets, quality gates in CI,
+  LangGraph, `ai-rag-common-framework` and custom metrics.
+- Runnable custom metrics example.
 - Runnable LangGraph and `ai-rag-common-framework` examples. CI runs them against the
   latest release of each package.
 - Python 3.14 is tested in CI and listed as supported.
@@ -35,6 +37,7 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 
 ### Fixed
 
+- README links work on PyPI.
 - Quality gates no longer fail because of floating-point rounding when a score
   drops by exactly `max_regression` (for example 0.90 to 0.85 with an allowed drop
   of 0.05) or an average equals `min_score`.
