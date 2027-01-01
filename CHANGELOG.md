@@ -8,6 +8,30 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 
 ## [Unreleased]
 
+## [1.0.0] - Unreleased
+
+The public API is now stable. [Public API and stability](docs/api.md) says what that
+covers.
+
+### Upgrading from 0.4
+
+Most code works without changes. Check these points:
+
+- **Numbers are validated.** Scores, report averages, relevance, latency and gate limits
+  no longer accept NaN, infinity or booleans. `k`, `k_values` and `max_concurrency` only
+  accept integers of 1 or more, so `k=2.5` or `k=True` raise `ValueError`. A saved report
+  with such a value no longer loads; rebuild it.
+- **Baselines must match.** `evaluate_gates` raises `ValueError` when the baseline has
+  another dataset name, dataset version or set of case ids. It used to compare them
+  silently. Change the dataset version when you add or remove cases, and rebuild the
+  baseline.
+- **`max_concurrency` limits more.** In `aevaluate` it now also limits judge and custom
+  metric calls across all cases. It only limited cases before, so the default of 10 could
+  send 50 judge calls at once. Raise it if a run becomes slower and your provider allows
+  more parallel calls.
+- **Provider packages.** The `openai` extra needs `openai>=1.55.3` and the `anthropic`
+  extra needs `anthropic>=0.40`. Older versions crash with current releases of `httpx`.
+
 ### Added
 
 - `rag-regress check REPORT --gates gates.toml [--baseline FILE]` checks a saved
@@ -56,28 +80,10 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 
 ### Changed
 
-- The `openai` extra needs `openai>=1.55.3` and the `anthropic` extra needs
-  `anthropic>=0.40`. Older versions crash with current releases of `httpx`.
-- **Breaking:** `evaluate_gates` raises `ValueError` when the baseline was built
-  from a dataset with another name or version. It used to compare them silently.
-  **Upgrade note:** rebuild the baseline whenever you change the dataset name or
-  version.
-
-- **Breaking:** invalid numbers are rejected where they enter. Scores, report
-  averages, relevance, latency and gate limits no longer accept NaN, infinity or
-  booleans. `k`, `k_values` and `max_concurrency` only accept integers of 1 or more,
-  so `k=2.5` or `k=True` raise `ValueError`. **Upgrade note:** a saved report that
-  holds such a value no longer loads; rebuild it.
-
-- `aevaluate(max_concurrency=...)` now also limits judge and custom metric calls
-  across all cases. It only limited cases before, so the default of 10 could send 50
-  judge calls at once. **Upgrade note:** raise it if a run becomes slower and your
-  provider allows more parallel calls.
+- **Breaking:** the validation and baseline checks described above.
+- `max_concurrency` and the minimum provider versions, as described above.
 - A pipeline that returns something other than a `RAGResponse` raises a `TypeError`
   that says so, and `evaluate` says to use `aevaluate` when the pipeline is async.
-- **Breaking:** `evaluate_gates` raises `ValueError` when the baseline and the current
-  report have different case ids under the same dataset version. **Upgrade note:**
-  change the dataset version when you add or remove cases, and rebuild the baseline.
 - `evaluate` scores each case right after its pipeline call, as `aevaluate` does. It
   used to run the pipeline for every case first.
 
@@ -194,7 +200,8 @@ Tagged on GitHub only. Superseded by 0.2.2.
 - `Evaluator` and quality gates (`QualityGate`, `evaluate_gates`) with baseline
   regression checks.
 
-[Unreleased]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/buhozurdo/rag-evaluation-framework/compare/v0.1.0...v0.2.2

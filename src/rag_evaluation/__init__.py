@@ -41,7 +41,7 @@ from rag_evaluation.models import (
     RAGResponse,
 )
 
-__version__ = "0.4.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "REPORT_SCHEMA_VERSION",
