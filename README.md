@@ -109,6 +109,8 @@ See [examples/quickstart.py](https://github.com/buhozurdo/rag-evaluation-framewo
   [ai-rag-common-framework](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/ai-rag-common-framework.md)
 - [Custom metrics](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/custom-metrics.md)
 - [Checking the judge against people](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/judge-validation.md)
+- [Public API and stability](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/api.md)
+- [Compatibility](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/compatibility.md)
 
 ## LLM judges
 

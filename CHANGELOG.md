@@ -49,6 +49,8 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 - `judge_agreement` compares a judge metric with human labels: agreement, Cohen's kappa,
   bias, and the cases where they differ. See the
   [judge validation guide](docs/judge-validation.md).
+- [Public API and stability](docs/api.md): what is public, what each kind of release can
+  change, and how long deprecated features stay.
 - Python 3.14 is supported. CI also covers Windows, macOS, and the oldest and newest
   supported versions of each dependency. See [compatibility](docs/compatibility.md).
 
