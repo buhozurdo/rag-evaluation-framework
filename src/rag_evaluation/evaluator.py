@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from functools import partial
 from typing import Any
 from uuid import uuid4
 
-from rag_evaluation._concurrency import LimitedJudge, run_all
-from rag_evaluation._validation import positive_int
+from rag_evaluation._concurrency import run_all
+from rag_evaluation._judging import CallCounter, CountingJudge, LimitedJudge, aretry, retry
+from rag_evaluation._validation import positive_int, whole_number
 from rag_evaluation.extensions import (
     AsyncMetric,
     Metric,
@@ -18,7 +20,7 @@ from rag_evaluation.extensions import (
     normalize_result,
     validate_metrics,
 )
-from rag_evaluation.llm import AsyncLLMJudge, LLMJudge
+from rag_evaluation.llm import AsyncLLMJudge, JudgeUsage, LLMJudge
 from rag_evaluation.metrics.generation import (
     aanswer_correctness,
     aanswer_relevancy,
@@ -41,6 +43,30 @@ from rag_evaluation.models import (
     RAGResponse,
 )
 
+_JUDGE_METRICS: dict[str, Callable[..., MetricResult]] = {
+    "faithfulness": faithfulness,
+    "answer_relevancy": answer_relevancy,
+    "answer_correctness": answer_correctness,
+    "context_precision": context_precision,
+    "context_recall": context_recall,
+}
+_ASYNC_JUDGE_METRICS: dict[str, Callable[..., Awaitable[MetricResult]]] = {
+    "faithfulness": afaithfulness,
+    "answer_relevancy": aanswer_relevancy,
+    "answer_correctness": aanswer_correctness,
+    "context_precision": acontext_precision,
+    "context_recall": acontext_recall,
+}
+
+
+def _percentile(values: Sequence[float], fraction: float) -> float:
+    """Percentile of a non-empty sequence, interpolating between the two closest values."""
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * fraction
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
 
 class Evaluator:
     """Runs deterministic retrieval and optional LLM generation evaluations.
@@ -52,6 +78,10 @@ class Evaluator:
 
     ``metrics`` accepts custom per-case metrics (see :mod:`rag_evaluation.extensions`) that
     run alongside the built-in ones and appear in every report and quality gate.
+
+    ``judge_retries`` repeats a built-in judge metric that fails, for example because of a
+    rate limit or a reply that is not valid JSON, waiting longer before each attempt.
+    Custom metrics handle their own retries.
     """
 
     def __init__(
@@ -63,6 +93,7 @@ class Evaluator:
         include_ndcg: bool = True,
         include_reference_metrics: bool = True,
         metrics: Sequence[Metric | AsyncMetric] = (),
+        judge_retries: int = 0,
     ) -> None:
         checked_ks = (positive_int(k, "Each item in k_values") for k in k_values)
         deduped_ks = tuple(dict.fromkeys(checked_ks))
@@ -74,6 +105,7 @@ class Evaluator:
         self.include_ndcg = include_ndcg
         self.include_reference_metrics = include_reference_metrics
         self.metrics = validate_metrics(metrics)
+        self.judge_retries = whole_number(judge_retries, "judge_retries", minimum=0)
 
     def evaluate(
         self,
@@ -82,8 +114,15 @@ class Evaluator:
         *,
         run_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        continue_on_error: bool = False,
     ) -> EvaluationReport:
-        """Evaluate a sync RAG pipeline callable or pre-collected responses on ``dataset``."""
+        """Evaluate ``dataset`` with a sync pipeline, or with pre-collected responses.
+
+        With ``continue_on_error``, a case whose pipeline, judge or metric raises is
+        recorded in ``CaseEvaluation.error`` and the run goes on. That case has no scores
+        and does not count in the averages, so ``evaluate_gates`` fails by default when a
+        report has failed cases.
+        """
         if self.judge is not None and not isinstance(self.judge, LLMJudge):
             raise TypeError(
                 "Configured judge does not implement synchronous complete(); use aevaluate()."
@@ -95,20 +134,45 @@ class Evaluator:
                 "use aevaluate()."
             )
 
-        response_map = self._resolve_responses(dataset, responses_or_pipeline)
-        case_results: list[CaseEvaluation] = []
-        for case in dataset.cases:
-            response = response_map[case.id]
+        precollected = (
+            self._index_responses(dataset, responses_or_pipeline)
+            if isinstance(responses_or_pipeline, Sequence)
+            else None
+        )
+        calls = CallCounter()
+        usage_before = self._judge_usage()
+        judge = CountingJudge(self.judge, calls) if self.judge is not None else None
+
+        def _evaluate_case(case: DatasetCase) -> CaseEvaluation:
+            if precollected is not None:
+                response = precollected[case.id]
+            else:
+                assert not isinstance(responses_or_pipeline, Sequence)
+                response = self._check_response(case, responses_or_pipeline(case))
             metrics, details = self._score_retrieval(case, response)
-            if self.judge is not None and isinstance(self.judge, LLMJudge):
-                generation = self._score_generation(case, response, self.judge)
+            if judge is not None:
+                generation = self._score_generation(case, response, judge)
                 self._record_generation_metrics(metrics, details, generation)
             self._record_generation_metrics(metrics, details, self._score_custom(case, response))
             if response.latency_ms is not None:
                 details["latency_ms"] = response.latency_ms
-            case_results.append(CaseEvaluation(case_id=case.id, metrics=metrics, details=details))
+            return CaseEvaluation(case_id=case.id, metrics=metrics, details=details)
 
-        return self._build_report(dataset, case_results, run_id=run_id, metadata=metadata)
+        case_results: list[CaseEvaluation] = []
+        for case in dataset.cases:
+            try:
+                case_results.append(_evaluate_case(case))
+            except Exception as exc:
+                if not continue_on_error:
+                    raise
+                case_results.append(self._failed_case(case, exc))
+
+        return self._build_report(
+            dataset,
+            case_results,
+            run_id=run_id,
+            metadata={**(metadata or {}), **self._judge_metadata(calls, usage_before)},
+        )
 
     async def aevaluate(
         self,
@@ -121,6 +185,7 @@ class Evaluator:
         run_id: str | None = None,
         metadata: dict[str, Any] | None = None,
         max_concurrency: int = 10,
+        continue_on_error: bool = False,
     ) -> EvaluationReport:
         """Evaluate ``dataset`` with a sync or async pipeline, or pre-collected responses.
 
@@ -133,6 +198,8 @@ class Evaluator:
         case fails or the call is cancelled, the remaining work is cancelled and awaited
         before the exception propagates. Worker threads cannot be interrupted: a
         synchronous call that already started finishes in the background.
+
+        ``continue_on_error`` works as in :meth:`evaluate`.
         """
         max_concurrency = positive_int(max_concurrency, "max_concurrency")
 
@@ -143,6 +210,8 @@ class Evaluator:
         )
         case_slots = asyncio.Semaphore(max_concurrency)
         call_slots = asyncio.Semaphore(max_concurrency)
+        calls = CallCounter()
+        usage_before = self._judge_usage()
 
         async def _evaluate_case(case: DatasetCase) -> CaseEvaluation:
             async with case_slots:
@@ -158,7 +227,7 @@ class Evaluator:
                 metrics, details = self._score_retrieval(case, response)
                 if self.judge is not None:
                     generation = await self._ascore_generation(
-                        case, response, self.judge, call_slots
+                        case, response, self.judge, calls, call_slots
                     )
                     self._record_generation_metrics(metrics, details, generation)
                 custom = await self._ascore_custom(case, response, call_slots)
@@ -167,8 +236,41 @@ class Evaluator:
                     details["latency_ms"] = response.latency_ms
                 return CaseEvaluation(case_id=case.id, metrics=metrics, details=details)
 
-        case_results = await run_all(_evaluate_case(case) for case in dataset.cases)
-        return self._build_report(dataset, case_results, run_id=run_id, metadata=metadata)
+        async def _evaluate_or_record(case: DatasetCase) -> CaseEvaluation:
+            try:
+                return await _evaluate_case(case)
+            except Exception as exc:
+                if not continue_on_error:
+                    raise
+                return self._failed_case(case, exc)
+
+        case_results = await run_all(_evaluate_or_record(case) for case in dataset.cases)
+        return self._build_report(
+            dataset,
+            case_results,
+            run_id=run_id,
+            metadata={**(metadata or {}), **self._judge_metadata(calls, usage_before)},
+        )
+
+    @staticmethod
+    def _failed_case(case: DatasetCase, exc: Exception) -> CaseEvaluation:
+        return CaseEvaluation(case_id=case.id, error=f"{type(exc).__name__}: {exc}")
+
+    def _judge_usage(self) -> JudgeUsage | None:
+        usage = getattr(self.judge, "usage", None)
+        return usage if isinstance(usage, JudgeUsage) else None
+
+    def _judge_metadata(
+        self, calls: CallCounter, usage_before: JudgeUsage | None
+    ) -> dict[str, Any]:
+        if self.judge is None:
+            return {}
+        values = {"judge_calls": calls.value}
+        usage = self._judge_usage()
+        if usage is not None and usage_before is not None:
+            values["judge_input_tokens"] = usage.input_tokens - usage_before.input_tokens
+            values["judge_output_tokens"] = usage.output_tokens - usage_before.output_tokens
+        return values
 
     def _score_retrieval(
         self, case: DatasetCase, response: RAGResponse
@@ -229,52 +331,51 @@ class Evaluator:
             return None
         return case.reference_answer if case.reference_answer.strip() else None
 
-    def _score_generation(
-        self, case: DatasetCase, response: RAGResponse, judge: LLMJudge
-    ) -> dict[str, MetricResult]:
-        results = {
-            "faithfulness": faithfulness(response.answer, response.contexts, judge),
-            "answer_relevancy": answer_relevancy(case.query, response.answer, judge),
+    def _generation_arguments(
+        self, case: DatasetCase, response: RAGResponse
+    ) -> dict[str, tuple[Any, ...]]:
+        """Arguments, before the judge, of each judge metric that applies to ``case``."""
+        arguments: dict[str, tuple[Any, ...]] = {
+            "faithfulness": (response.answer, response.contexts),
+            "answer_relevancy": (case.query, response.answer),
         }
         reference = self._reference_answer(case)
         if reference is not None:
-            results["answer_correctness"] = answer_correctness(
-                case.query, response.answer, reference, judge
-            )
-            results["context_precision"] = context_precision(
-                case.query, response.contexts, reference, judge
-            )
-            results["context_recall"] = context_recall(response.contexts, reference, judge)
-        return results
+            arguments["answer_correctness"] = (case.query, response.answer, reference)
+            arguments["context_precision"] = (case.query, response.contexts, reference)
+            arguments["context_recall"] = (response.contexts, reference)
+        return arguments
+
+    def _score_generation(
+        self, case: DatasetCase, response: RAGResponse, judge: LLMJudge
+    ) -> dict[str, MetricResult]:
+        return {
+            name: retry(partial(_JUDGE_METRICS[name], *args, judge), self.judge_retries)
+            for name, args in self._generation_arguments(case, response).items()
+        }
 
     async def _ascore_generation(
         self,
         case: DatasetCase,
         response: RAGResponse,
         judge: LLMJudge | AsyncLLMJudge,
+        calls: CallCounter,
         call_slots: asyncio.Semaphore,
     ) -> dict[str, MetricResult]:
         if not isinstance(judge, AsyncLLMJudge):
             # The thread makes its judge calls one after another, so it takes one slot.
             async with call_slots:
-                return await asyncio.to_thread(self._score_generation, case, response, judge)
+                return await asyncio.to_thread(
+                    self._score_generation, case, response, CountingJudge(judge, calls)
+                )
 
-        judge = LimitedJudge(judge, call_slots)
-        jobs: dict[str, Coroutine[Any, Any, MetricResult]] = {
-            "faithfulness": afaithfulness(response.answer, response.contexts, judge),
-            "answer_relevancy": aanswer_relevancy(case.query, response.answer, judge),
-        }
-        reference = self._reference_answer(case)
-        if reference is not None:
-            jobs["answer_correctness"] = aanswer_correctness(
-                case.query, response.answer, reference, judge
-            )
-            jobs["context_precision"] = acontext_precision(
-                case.query, response.contexts, reference, judge
-            )
-            jobs["context_recall"] = acontext_recall(response.contexts, reference, judge)
-        scored = await run_all(jobs.values())
-        return dict(zip(jobs, scored, strict=True))
+        limited = LimitedJudge(judge, calls, call_slots)
+        arguments = self._generation_arguments(case, response)
+        scored = await run_all(
+            aretry(partial(_ASYNC_JUDGE_METRICS[name], *args, limited), self.judge_retries)
+            for name, args in arguments.items()
+        )
+        return dict(zip(arguments, scored, strict=True))
 
     @staticmethod
     def _record_generation_metrics(
@@ -311,6 +412,8 @@ class Evaluator:
         report_metadata = dict(metadata or {})
         if latencies:
             report_metadata["avg_latency_ms"] = sum(latencies) / len(latencies)
+            report_metadata["p50_latency_ms"] = _percentile(latencies, 0.50)
+            report_metadata["p95_latency_ms"] = _percentile(latencies, 0.95)
 
         return EvaluationReport(
             dataset_name=dataset.name,
@@ -320,20 +423,6 @@ class Evaluator:
             cases=case_results,
             metadata=report_metadata,
         )
-
-    @classmethod
-    def _resolve_responses(
-        cls,
-        dataset: GoldenDataset,
-        responses_or_pipeline: Sequence[RAGResponse] | Callable[[DatasetCase], RAGResponse],
-    ) -> dict[str, RAGResponse]:
-        if isinstance(responses_or_pipeline, Sequence):
-            return cls._index_responses(dataset, responses_or_pipeline)
-
-        resolved: dict[str, RAGResponse] = {}
-        for case in dataset.cases:
-            resolved[case.id] = cls._check_response(case, responses_or_pipeline(case))
-        return resolved
 
     @staticmethod
     def _check_response(case: DatasetCase, response: object) -> RAGResponse:
