@@ -21,6 +21,7 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   `RAGResponse`, with no extra dependency. `wrap` and `awrap` make a pipeline that
   `evaluate` and `aevaluate` accept, and record its latency. A missing field or a
   document without an id is an error, so it cannot pass as a zero score.
+- [Custom metrics guide](docs/custom-metrics.md) with a runnable example, tested in CI.
 - Python 3.14 is tested in CI and listed as supported.
 
 ### Changed

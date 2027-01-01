@@ -137,7 +137,7 @@ evaluator = Evaluator(metrics=[CallableMetric("concise", concise)])
 
 Custom metrics show up in the report and can be used in `QualityGate`s. Names must
 be unique and cannot reuse a built-in metric name. A metric that needs an LLM judge
-takes it in its own constructor. See `rag_evaluation.extensions` for the full contract.
+takes it in its own constructor. See the [custom metrics guide](docs/custom-metrics.md).
 
 ## Evaluating an existing pipeline
 
