@@ -42,6 +42,10 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   (`RegressionReport.warnings`). Warnings do not fail the check.
 - [Reports and baselines guide](docs/reports.md) with the compatibility rules of the
   report format.
+- `compare_reports` and `rag-regress compare A.json B.json` show runs side by side, for
+  example two chunk sizes or two models, as a Markdown table or JSON.
+- `RegressionReport.to_markdown` and `rag-regress check --format markdown|json`. The
+  Markdown output fits a GitHub Actions job summary.
 - Python 3.14 is tested in CI and listed as supported.
 
 ### Changed
