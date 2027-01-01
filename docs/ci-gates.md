@@ -105,6 +105,39 @@ jobs:
 GitHub does not pass secrets to workflows triggered from forks, so judge metrics cannot
 run on those pull requests.
 
+To show the result on the summary page of the job, replace the check step with:
+
+```yaml
+      - run: >
+          rag-regress check evals/report.json --gates evals/gates.toml
+          --baseline evals/baseline.json --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
+The step still fails when a gate fails. `--format json` prints the full result for other
+tools.
+
+## Comparing two configurations
+
+To choose between chunk sizes, models or prompts, run the same dataset with each one and
+compare the reports:
+
+```bash
+rag-regress compare chunks-256.json chunks-512.json
+```
+
+```text
+| Metric | chunks-256 | chunks-512 |
+| --- | ---: | ---: |
+| recall@5 | 0.8000 | 0.9000 (+0.1000) |
+| p95_latency_ms | 410 | 530 (+120) |
+```
+
+Differences are against the first report. You can pass more than two. From Python, use
+`compare_reports({"chunks-256": a, "chunks-512": b})`.
+
+A small difference on a small dataset can be noise. Look at the cases that changed before
+you decide.
+
 ## Managing the baseline
 
 Create it by copying a report you accept: `cp evals/report.json evals/baseline.json`.

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, model_validator
 
+from rag_evaluation._markdown import table
 from rag_evaluation._validation import UnitNumber, whole_number
 from rag_evaluation.models import EvaluationReport
 
@@ -73,8 +74,29 @@ class RegressionReport(BaseModel):
         lines.extend(f"  [WARN] {warning}" for warning in self.warnings)
         return "\n".join(lines)
 
+    def to_markdown(self) -> str:
+        """Render the result as Markdown, for example for a GitHub Actions job summary."""
+        rows = [
+            [
+                "pass" if gate.passed else "**FAIL**",
+                gate.metric,
+                "; ".join(gate.reasons),
+                "missing" if gate.current_score is None else f"{gate.current_score:.4f}",
+                "" if gate.baseline_score is None else f"{gate.baseline_score:.4f}",
+                "" if gate.delta is None else f"{gate.delta:+.4f}",
+            ]
+            for gate in self.gates
+        ]
+        header = ["Result", "Metric", "Reason", "Score", "Baseline", "Change"]
+        parts = [f"### Quality gates: {'passed' if self.passed else 'failed'}"]
+        parts += [f"**Error:** {error}" for error in self.errors]
+        parts.append(table(header, rows, text_columns=3))
+        parts += [f"**Warning:** {warning}" for warning in self.warnings]
+        return "\n\n".join(parts)
 
-def _require_same_dataset(current: EvaluationReport, baseline: EvaluationReport) -> None:
+
+def require_comparable(current: EvaluationReport, baseline: EvaluationReport) -> None:
+    """Raise ``ValueError`` if the reports come from another dataset, version or cases."""
     if (current.dataset_name, current.dataset_version) != (
         baseline.dataset_name,
         baseline.dataset_version,
@@ -115,7 +137,7 @@ def _comparison_warnings(current: EvaluationReport, baseline: EvaluationReport) 
     return warnings
 
 
-def _require_finite_scores(report: EvaluationReport, label: str) -> None:
+def require_finite_scores(report: EvaluationReport, label: str) -> None:
     """Every comparison with NaN is false, so a gate would pass without a valid score."""
     for metric, score in report.summary.items():
         if not math.isfinite(score):
@@ -140,10 +162,10 @@ def evaluate_gates(
     """
     max_failed_cases = whole_number(max_failed_cases, "max_failed_cases", minimum=0)
     deltas: dict[str, float] = {}
-    _require_finite_scores(current, "current")
+    require_finite_scores(current, "current")
     if baseline is not None:
-        _require_finite_scores(baseline, "baseline")
-        _require_same_dataset(current, baseline)
+        require_finite_scores(baseline, "baseline")
+        require_comparable(current, baseline)
         for metric, curr_val in current.summary.items():
             if metric in baseline.summary:
                 deltas[metric] = curr_val - baseline.summary[metric]

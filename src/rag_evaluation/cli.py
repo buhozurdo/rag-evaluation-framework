@@ -1,4 +1,4 @@
-"""``rag-regress``: check a saved report against quality gates from CI."""
+"""``rag-regress``: check and compare saved reports, from CI or a terminal."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from rag_evaluation.comparison import compare_reports
 from rag_evaluation.gates import QualityGate, evaluate_gates
 from rag_evaluation.models import EvaluationReport
 
@@ -73,7 +74,11 @@ def _load_gates(path: Path) -> list[QualityGate]:
 
 
 def _check(
-    report_path: Path, gates_path: Path, baseline_path: Path | None, max_failed_cases: int
+    report_path: Path,
+    gates_path: Path,
+    baseline_path: Path | None,
+    max_failed_cases: int,
+    output: str,
 ) -> int:
     report = _load_report(report_path)
     baseline = _load_report(baseline_path) if baseline_path is not None else None
@@ -84,8 +89,30 @@ def _check(
         )
     except ValueError as exc:
         raise _UsageError(str(exc)) from exc
-    print(result.summary_text())
+    if output == "text":
+        print(result.summary_text())
+    elif output == "markdown":
+        print(result.to_markdown())
+    else:
+        print(result.model_dump_json(indent=2))
     return EXIT_PASSED if result.passed else EXIT_GATE_FAILED
+
+
+def _compare(paths: Sequence[Path], output: str) -> int:
+    stems = [path.stem for path in paths]
+    labels = stems if len(set(stems)) == len(stems) else [path.as_posix() for path in paths]
+    if len(set(labels)) != len(labels):
+        raise _UsageError("the same report was given twice")
+    reports = {label: _load_report(path) for label, path in zip(labels, paths, strict=True)}
+    try:
+        comparison = compare_reports(reports)
+    except ValueError as exc:
+        raise _UsageError(str(exc)) from exc
+    if output == "markdown":
+        print(comparison.to_markdown())
+    else:
+        print(comparison.model_dump_json(indent=2))
+    return EXIT_PASSED
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -111,6 +138,25 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="cases that may have failed to evaluate (default: 0)",
     )
+    check.add_argument(
+        "--format",
+        choices=("text", "markdown", "json"),
+        default="text",
+        help="output format (default: text)",
+    )
+    compare = commands.add_parser(
+        "compare",
+        help="compare runs of the same dataset side by side",
+        description="Compare saved reports of the same dataset. The first is the reference.",
+        epilog="Exit codes: 0 compared, 2 usage error.",
+    )
+    compare.add_argument("reports", type=Path, nargs="+", metavar="REPORT")
+    compare.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="output format (default: markdown)",
+    )
     return parser
 
 
@@ -118,7 +164,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line and return its exit code."""
     args = _build_parser().parse_args(argv)
     try:
-        return _check(args.report, args.gates, args.baseline, args.max_failed_cases)
+        if args.command == "compare":
+            return _compare(args.reports, args.format)
+        return _check(
+            args.report, args.gates, args.baseline, args.max_failed_cases, args.format
+        )
     except _UsageError as exc:
         print(f"rag-regress: error: {exc}", file=sys.stderr)
         return EXIT_USAGE_ERROR
