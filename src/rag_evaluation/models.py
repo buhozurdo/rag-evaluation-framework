@@ -14,8 +14,11 @@ from rag_evaluation._validation import FiniteNumber, NonNegativeNumber, UnitNumb
 REPORT_SCHEMA_VERSION = 1
 """Version of the ``EvaluationReport`` JSON format written by this release.
 
-Bumped only when a saved report can no longer be read the same way. Reports
-written before the field existed carry no version and are read as version 1.
+Raised only when an older release would misread a new report: a field is removed,
+renamed, or changes its meaning or type. Adding an optional field does not raise it,
+because older releases ignore fields they do not know. Every 1.x release reads all
+earlier versions. Reports without a version were written before 0.3.0 and are read as
+version 1.
 """
 
 

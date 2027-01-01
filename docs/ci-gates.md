@@ -111,7 +111,8 @@ Create it by copying a report you accept: `cp evals/report.json evals/baseline.j
 
 Update it in its own pull request, so that accepting a lower score is a decision someone
 reviews. You need a new one when you change the dataset version, the judge model or the
-judge prompts.
+judge prompts. [Reports and baselines](reports.md) explains which differences are errors
+and which are warnings.
 
 Start by gating on retrieval metrics, which do not vary between runs. Before you gate on
 judge metrics, run the same code several times and set `max_regression` above the spread

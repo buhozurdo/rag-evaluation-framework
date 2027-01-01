@@ -104,6 +104,7 @@ See [examples/quickstart.py](https://github.com/buhozurdo/rag-evaluation-framewo
 - [Quickstart](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/quickstart.md)
 - [Golden datasets](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/golden-datasets.md)
 - [Quality gates in CI](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/ci-gates.md)
+- [Reports and baselines](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/reports.md)
 - [LangGraph](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/langgraph.md) and
   [ai-rag-common-framework](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/ai-rag-common-framework.md)
 - [Custom metrics](https://github.com/buhozurdo/rag-evaluation-framework/blob/main/docs/custom-metrics.md)

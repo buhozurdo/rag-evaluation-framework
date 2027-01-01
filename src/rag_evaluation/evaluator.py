@@ -22,6 +22,7 @@ from rag_evaluation.extensions import (
 )
 from rag_evaluation.llm import AsyncLLMJudge, JudgeUsage, LLMJudge
 from rag_evaluation.metrics.generation import (
+    JUDGE_PROMPT_VERSION,
     aanswer_correctness,
     aanswer_relevancy,
     acontext_precision,
@@ -265,7 +266,13 @@ class Evaluator:
     ) -> dict[str, Any]:
         if self.judge is None:
             return {}
-        values = {"judge_calls": calls.value}
+        values: dict[str, Any] = {
+            "judge_calls": calls.value,
+            "judge_prompt_version": JUDGE_PROMPT_VERSION,
+        }
+        model = getattr(self.judge, "model", None)
+        if isinstance(model, str):
+            values["judge_model"] = model
         usage = self._judge_usage()
         if usage is not None and usage_before is not None:
             values["judge_input_tokens"] = usage.input_tokens - usage_before.input_tokens
