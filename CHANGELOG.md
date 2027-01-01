@@ -22,6 +22,8 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   `evaluate` and `aevaluate` accept, and record its latency. A missing field or a
   document without an id is an error, so it cannot pass as a zero score.
 - [Custom metrics guide](docs/custom-metrics.md) with a runnable example, tested in CI.
+- Runnable LangGraph and `ai-rag-common-framework` examples. CI runs them against the
+  latest release of each package.
 - Python 3.14 is tested in CI and listed as supported.
 
 ### Changed
