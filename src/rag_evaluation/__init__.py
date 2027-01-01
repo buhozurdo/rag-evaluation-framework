@@ -1,5 +1,6 @@
 """RAG Evaluation Framework public API."""
 
+from rag_evaluation.adapters import StateAdapter
 from rag_evaluation.evaluator import Evaluator
 from rag_evaluation.extensions import AsyncMetric, CallableMetric, Metric
 from rag_evaluation.gates import GateResult, QualityGate, RegressionReport, evaluate_gates
@@ -59,6 +60,7 @@ __all__ = [
     "QualityGate",
     "RAGResponse",
     "RegressionReport",
+    "StateAdapter",
     "__version__",
     "aanswer_correctness",
     "aanswer_relevancy",
