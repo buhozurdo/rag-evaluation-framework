@@ -139,6 +139,23 @@ Custom metrics show up in the report and can be used in `QualityGate`s. Names mu
 be unique and cannot reuse a built-in metric name. A metric that needs an LLM judge
 takes it in its own constructor. See `rag_evaluation.extensions` for the full contract.
 
+## Evaluating an existing pipeline
+
+`StateAdapter` reads the answer and the retrieved documents from whatever your
+pipeline returns, such as a LangGraph state:
+
+```python
+from rag_evaluation import Evaluator, StateAdapter
+
+adapter = StateAdapter(answer="generation", documents="documents", doc_id="source")
+pipeline = adapter.wrap(lambda case: graph.invoke({"question": case.query}))
+report = Evaluator().evaluate(dataset, pipeline)
+```
+
+Use `adapter.awrap` with `graph.ainvoke` and `Evaluator.aevaluate`. Every argument is
+optional: without them the adapter tries common field names and raises an error that
+lists the available fields when none matches.
+
 ## Saved reports and baselines
 
 `EvaluationReport.to_json()` writes a report you can keep as a baseline and pass

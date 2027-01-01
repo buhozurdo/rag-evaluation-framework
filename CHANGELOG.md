@@ -16,6 +16,11 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   another dataset or version). It does not run your RAG system or call the judge.
 - `GoldenDataset.from_jsonl(path, name=..., version=...)` loads a dataset with one
   case per line. Errors name the line that failed.
+- `StateAdapter` turns the output of an existing pipeline (a LangGraph state, an
+  `ai-rag-common-framework` response, or any mapping or object) into a
+  `RAGResponse`, with no extra dependency. `wrap` and `awrap` make a pipeline that
+  `evaluate` and `aevaluate` accept, and record its latency. A missing field or a
+  document without an id is an error, so it cannot pass as a zero score.
 - Python 3.14 is tested in CI and listed as supported.
 
 ### Changed
