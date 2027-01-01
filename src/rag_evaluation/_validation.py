@@ -1,0 +1,43 @@
+"""Shared checks for numbers that enter through the public API."""
+
+from __future__ import annotations
+
+import math
+import operator
+from typing import Annotated, Any
+
+from pydantic import BeforeValidator, Field
+
+
+def _reject_bool(value: Any) -> Any:
+    if isinstance(value, bool):
+        raise ValueError("expected a number, got a boolean")
+    return value
+
+
+FiniteNumber = Annotated[float, BeforeValidator(_reject_bool), Field(allow_inf_nan=False)]
+"""A float that is not NaN, infinite or a boolean."""
+
+NonNegativeNumber = Annotated[FiniteNumber, Field(ge=0.0)]
+UnitNumber = Annotated[FiniteNumber, Field(ge=0.0, le=1.0)]
+
+
+def positive_int(value: Any, name: str) -> int:
+    """Return ``value`` as an ``int``, or raise ``ValueError`` if it is not 1 or more.
+
+    Booleans and fractions are rejected. Integer types from other libraries are accepted.
+    """
+    try:
+        number = None if isinstance(value, bool) else operator.index(value)
+    except TypeError:
+        number = None
+    if number is None or number <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}.")
+    return number
+
+
+def non_negative_number(value: Any, name: str) -> float:
+    """Return ``value`` as a finite ``float`` of 0 or more, or raise ``ValueError``."""
+    if isinstance(value, bool) or not math.isfinite(value) or value < 0.0:
+        raise ValueError(f"{name} must be >= 0 and finite, got {value!r}.")
+    return float(value)

@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import uuid4
 
+from rag_evaluation._validation import positive_int
 from rag_evaluation.extensions import (
     AsyncMetric,
     Metric,
@@ -62,9 +63,10 @@ class Evaluator:
         include_reference_metrics: bool = True,
         metrics: Sequence[Metric | AsyncMetric] = (),
     ) -> None:
-        deduped_ks = tuple(dict.fromkeys(k_values))
-        if not deduped_ks or any(k <= 0 for k in deduped_ks):
-            raise ValueError("k_values must be a non-empty sequence of positive integers.")
+        checked_ks = (positive_int(k, "Each item in k_values") for k in k_values)
+        deduped_ks = tuple(dict.fromkeys(checked_ks))
+        if not deduped_ks:
+            raise ValueError("k_values must contain at least one positive integer.")
         self.k_values = deduped_ks
         self.judge = judge
         self.include_mrr = include_mrr
@@ -120,8 +122,7 @@ class Evaluator:
         max_concurrency: int = 10,
     ) -> EvaluationReport:
         """Asynchronously evaluate a sync/async pipeline or responses with bounded concurrency."""
-        if max_concurrency <= 0:
-            raise ValueError(f"max_concurrency must be a positive integer, got {max_concurrency}.")
+        max_concurrency = positive_int(max_concurrency, "max_concurrency")
 
         precollected = (
             self._index_responses(dataset, responses_or_pipeline)

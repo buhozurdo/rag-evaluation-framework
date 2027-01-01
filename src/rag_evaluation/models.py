@@ -9,6 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from rag_evaluation._validation import FiniteNumber, NonNegativeNumber, UnitNumber
+
 REPORT_SCHEMA_VERSION = 1
 """Version of the ``EvaluationReport`` JSON format written by this release.
 
@@ -33,18 +35,9 @@ class DatasetCase(BaseModel):
     id: str = Field(min_length=1)
     query: str = Field(min_length=1)
     expected_doc_ids: list[str] = Field(default_factory=list)
-    relevance_scores: dict[str, float] = Field(default_factory=dict)
+    relevance_scores: dict[str, NonNegativeNumber] = Field(default_factory=dict)
     reference_answer: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def _validate_relevance_scores(self) -> DatasetCase:
-        for doc_id, score in self.relevance_scores.items():
-            if score < 0.0:
-                raise ValueError(
-                    f"Relevance score for '{doc_id}' in case '{self.id}' must be >= 0."
-                )
-        return self
 
 
 class GoldenDataset(BaseModel):
@@ -121,7 +114,7 @@ class RAGResponse(BaseModel):
     retrieved_doc_ids: list[str] = Field(default_factory=list)
     contexts: list[str] = Field(default_factory=list)
     answer: str = ""
-    latency_ms: float | None = Field(default=None, ge=0.0)
+    latency_ms: NonNegativeNumber | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -129,7 +122,7 @@ class MetricResult(BaseModel):
     """Normalized score and optional explanation for a single metric."""
 
     name: str = Field(min_length=1)
-    score: float = Field(ge=0.0, le=1.0)
+    score: UnitNumber
     reason: str = ""
 
 
@@ -137,7 +130,7 @@ class CaseEvaluation(BaseModel):
     """Evaluation outcome for a single dataset case."""
 
     case_id: str = Field(min_length=1)
-    metrics: dict[str, float] = Field(default_factory=dict)
+    metrics: dict[str, FiniteNumber] = Field(default_factory=dict)
     details: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -154,7 +147,7 @@ class EvaluationReport(BaseModel):
     dataset_version: str = Field(min_length=1)
     run_id: str = Field(min_length=1)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    summary: dict[str, float] = Field(default_factory=dict)
+    summary: dict[str, FiniteNumber] = Field(default_factory=dict)
     cases: list[CaseEvaluation] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 

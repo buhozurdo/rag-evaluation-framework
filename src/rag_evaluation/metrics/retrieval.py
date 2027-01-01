@@ -6,10 +6,12 @@ import math
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 
+from rag_evaluation._validation import non_negative_number, positive_int
+
 
 def _dedupe_top_k(retrieved_ids: Sequence[str], k: int | None) -> list[str]:
-    if k is not None and k <= 0:
-        raise ValueError(f"k must be a positive integer, got {k}.")
+    if k is not None:
+        k = positive_int(k, "k")
     return list(dict.fromkeys(retrieved_ids))[:k]
 
 
@@ -66,9 +68,7 @@ def ndcg_at_k(
     gains: dict[str, float] = {doc_id: 1.0 for doc_id in relevant_ids}
     if relevance_scores is not None:
         for doc_id, score in relevance_scores.items():
-            if score < 0.0:
-                raise ValueError(f"Relevance score for '{doc_id}' must be >= 0, got {score}.")
-            gains[doc_id] = float(score)
+            gains[doc_id] = non_negative_number(score, f"Relevance score for '{doc_id}'")
 
     positive_gains = [score for score in gains.values() if score > 0.0]
     if not positive_gains:
