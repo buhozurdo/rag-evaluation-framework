@@ -45,13 +45,16 @@ class RegressionReport(BaseModel):
     """Aggregated quality gate and baseline comparison report.
 
     ``errors`` lists problems with the whole run, such as too many failed cases. Any
-    error makes ``passed`` false even if every gate passed.
+    error makes ``passed`` false even if every gate passed. ``warnings`` lists differences
+    that can explain a change in scores, such as another judge model; they do not affect
+    ``passed``.
     """
 
     passed: bool
     gates: list[GateResult] = Field(default_factory=list)
     deltas: dict[str, float] = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
     def summary_text(self) -> str:
         """Render a concise human-readable report suitable for CI logs."""
@@ -67,6 +70,7 @@ class RegressionReport(BaseModel):
             if gate.reasons:
                 line += f" -> {'; '.join(gate.reasons)}"
             lines.append(line)
+        lines.extend(f"  [WARN] {warning}" for warning in self.warnings)
         return "\n".join(lines)
 
 
@@ -81,6 +85,34 @@ def _require_same_dataset(current: EvaluationReport, baseline: EvaluationReport)
             f"'{current.dataset_name}' version '{current.dataset_version}'. "
             "Rebuild the baseline with the current dataset."
         )
+    current_ids = {case.case_id for case in current.cases}
+    baseline_ids = {case.case_id for case in baseline.cases}
+    # A report without cases only carries averages, so there is nothing to check.
+    if current_ids and baseline_ids and current_ids != baseline_ids:
+        changed = ", ".join(sorted(current_ids ^ baseline_ids))
+        raise ValueError(
+            f"The baseline and the current report have different cases ({changed}), although "
+            f"both use dataset '{current.dataset_name}' version '{current.dataset_version}'. "
+            "Change the dataset version and rebuild the baseline."
+        )
+
+
+def _comparison_warnings(current: EvaluationReport, baseline: EvaluationReport) -> list[str]:
+    """Differences between two comparable reports that can move the scores."""
+    warnings = []
+    for key, label in (("judge_model", "judge model"), ("judge_prompt_version", "judge prompts")):
+        before, now = baseline.metadata.get(key), current.metadata.get(key)
+        if before is not None and now is not None and before != now:
+            warnings.append(
+                f"The {label} changed since the baseline ({before} -> {now}), which can move "
+                "the judge scores."
+            )
+    failed = baseline.failed_case_ids
+    if failed:
+        warnings.append(
+            f"The baseline averages leave out {len(failed)} cases that failed: {', '.join(failed)}."
+        )
+    return warnings
 
 
 def _require_finite_scores(report: EvaluationReport, label: str) -> None:
@@ -99,9 +131,9 @@ def evaluate_gates(
 ) -> RegressionReport:
     """Validate ``current`` against configured quality gates and optional ``baseline``.
 
-    Raises ``ValueError`` if ``baseline`` was built from another dataset or dataset
-    version, because the two sets of scores are not comparable, or if a summary score
-    in either report is NaN or infinite.
+    Raises ``ValueError`` if ``baseline`` was built from another dataset, dataset version
+    or set of cases, because the two sets of scores are not comparable, or if a summary
+    score in either report is NaN or infinite.
 
     Averages leave out the cases that failed in a ``continue_on_error`` run, so the
     result does not pass when ``current`` has more than ``max_failed_cases`` of them.
@@ -172,4 +204,5 @@ def evaluate_gates(
         gates=results,
         deltas=deltas,
         errors=errors,
+        warnings=_comparison_warnings(current, baseline) if baseline is not None else [],
     )

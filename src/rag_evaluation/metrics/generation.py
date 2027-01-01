@@ -12,6 +12,13 @@ from rag_evaluation.llm import AsyncLLMJudge, LLMJudge
 from rag_evaluation.metrics.retrieval import average_precision
 from rag_evaluation.models import MetricResult
 
+JUDGE_PROMPT_VERSION = 1
+"""Version of the built-in judge prompts, stored in each report.
+
+Raise it when a prompt changes in a way that can move scores, so that a comparison with a
+baseline made with other prompts shows a warning.
+"""
+
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 _UNTRUSTED_TAGS = ("query", "answer", "reference_answer", "context")

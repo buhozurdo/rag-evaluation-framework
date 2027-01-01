@@ -37,6 +37,11 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   client. `OpenAIJudge(temperature=None)` leaves the parameter out.
 - Report metadata: `p50_latency_ms`, `p95_latency_ms`, `judge_calls`, and
   `judge_input_tokens` and `judge_output_tokens` for judges that expose `JudgeUsage`.
+- Reports record `judge_model` and `judge_prompt_version`. Gates show a warning when
+  they differ from the baseline, or when the baseline has failed cases
+  (`RegressionReport.warnings`). Warnings do not fail the check.
+- [Reports and baselines guide](docs/reports.md) with the compatibility rules of the
+  report format.
 - Python 3.14 is tested in CI and listed as supported.
 
 ### Changed
@@ -58,6 +63,9 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   provider allows more parallel calls.
 - A pipeline that returns something other than a `RAGResponse` raises a `TypeError`
   that says so, and `evaluate` says to use `aevaluate` when the pipeline is async.
+- **Breaking:** `evaluate_gates` raises `ValueError` when the baseline and the current
+  report have different case ids under the same dataset version. **Upgrade note:**
+  change the dataset version when you add or remove cases, and rebuild the baseline.
 - `evaluate` scores each case right after its pipeline call, as `aevaluate` does. It
   used to run the pipeline for every case first.
 
