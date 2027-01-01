@@ -21,9 +21,17 @@ CI runs these on Python 3.11, 3.12, 3.13 and 3.14. Please run them before openin
 pull request:
 
 ```bash
-ruff check src tests examples
+ruff check src tests examples integration_tests
 mypy src
 python -m pytest tests/ --cov=rag_evaluation --cov-branch
+```
+
+The end-to-end tests run against the real LangGraph and `ai-rag-common-framework`
+packages, which are not part of the `dev` extra:
+
+```bash
+pip install langgraph ai-rag-common-framework
+python -m pytest integration_tests
 ```
 
 The code base is fully typed (`mypy --strict`) and keeps branch coverage close

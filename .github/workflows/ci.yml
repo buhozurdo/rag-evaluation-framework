@@ -37,7 +37,7 @@ jobs:
 
       - name: Lint and type-check
         run: |
-          ruff check src tests examples
+          ruff check src tests examples integration_tests
           mypy src
 
       - name: Run tests
@@ -57,3 +57,30 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: junit.xml
+
+  integrations:
+    name: LangGraph and ai-rag-common-framework (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.14"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5.6.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the latest releases and check for dependency conflicts
+        run: |
+          pip install -e . pytest langgraph ai-rag-common-framework
+          pip check
+
+      - name: Run end-to-end tests
+        run: python -m pytest integration_tests

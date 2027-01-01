@@ -56,7 +56,7 @@ jobs:
 
       - name: Run quality checks
         run: |
-          ruff check src tests examples
+          ruff check src tests examples integration_tests
           mypy src
           python -m pytest tests/
 
