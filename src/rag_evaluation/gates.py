@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, model_validator
 
-from rag_evaluation._validation import UnitNumber
+from rag_evaluation._validation import UnitNumber, whole_number
 from rag_evaluation.models import EvaluationReport
 
 _TOLERANCE = 1e-9
@@ -42,16 +42,21 @@ class GateResult(BaseModel):
 
 
 class RegressionReport(BaseModel):
-    """Aggregated quality gate and baseline comparison report."""
+    """Aggregated quality gate and baseline comparison report.
+
+    ``errors`` lists problems with the whole run, such as too many failed cases. Any
+    error makes ``passed`` false even if every gate passed.
+    """
 
     passed: bool
     gates: list[GateResult] = Field(default_factory=list)
     deltas: dict[str, float] = Field(default_factory=dict)
+    errors: list[str] = Field(default_factory=list)
 
     def summary_text(self) -> str:
         """Render a concise human-readable report suitable for CI logs."""
         status = "PASSED" if self.passed else "FAILED"
-        lines = [f"Quality Gates: {status}"]
+        lines = [f"Quality Gates: {status}", *(f"  [FAIL] {error}" for error in self.errors)]
         for gate in self.gates:
             tag = "PASS" if gate.passed else "FAIL"
             score_str = f"{gate.current_score:.4f}" if gate.current_score is not None else "missing"
@@ -89,13 +94,19 @@ def evaluate_gates(
     current: EvaluationReport,
     gates: Sequence[QualityGate],
     baseline: EvaluationReport | None = None,
+    *,
+    max_failed_cases: int = 0,
 ) -> RegressionReport:
     """Validate ``current`` against configured quality gates and optional ``baseline``.
 
     Raises ``ValueError`` if ``baseline`` was built from another dataset or dataset
     version, because the two sets of scores are not comparable, or if a summary score
     in either report is NaN or infinite.
+
+    Averages leave out the cases that failed in a ``continue_on_error`` run, so the
+    result does not pass when ``current`` has more than ``max_failed_cases`` of them.
     """
+    max_failed_cases = whole_number(max_failed_cases, "max_failed_cases", minimum=0)
     deltas: dict[str, float] = {}
     _require_finite_scores(current, "current")
     if baseline is not None:
@@ -148,8 +159,17 @@ def evaluate_gates(
             )
         )
 
+    errors: list[str] = []
+    failed = current.failed_case_ids
+    if len(failed) > max_failed_cases:
+        errors.append(
+            f"{len(failed)} of {len(current.cases)} cases could not be evaluated "
+            f"(allowed: {max_failed_cases}): {', '.join(failed)}"
+        )
+
     return RegressionReport(
-        passed=all(result.passed for result in results),
+        passed=not errors and all(result.passed for result in results),
         gates=results,
         deltas=deltas,
+        errors=errors,
     )

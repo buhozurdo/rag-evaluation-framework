@@ -127,11 +127,16 @@ class MetricResult(BaseModel):
 
 
 class CaseEvaluation(BaseModel):
-    """Evaluation outcome for a single dataset case."""
+    """Evaluation outcome for a single dataset case.
+
+    ``error`` is set, and ``metrics`` is empty, when the case failed in a run with
+    ``continue_on_error``.
+    """
 
     case_id: str = Field(min_length=1)
     metrics: dict[str, FiniteNumber] = Field(default_factory=dict)
     details: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
 
 
 class EvaluationReport(BaseModel):
@@ -160,6 +165,11 @@ class EvaluationReport(BaseModel):
                 f"{REPORT_SCHEMA_VERSION}. Upgrade rag-evaluation-framework to read it."
             )
         return value
+
+    @property
+    def failed_case_ids(self) -> list[str]:
+        """Ids of the cases that could not be evaluated."""
+        return [case.case_id for case in self.cases if case.error is not None]
 
     def to_json(self, path: str | Path) -> Path:
         """Persist the report as JSON for future baseline comparisons."""

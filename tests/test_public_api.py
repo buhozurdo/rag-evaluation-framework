@@ -23,6 +23,7 @@ PUBLIC_API = {
     "Evaluator",
     "GateResult",
     "GoldenDataset",
+    "JudgeUsage",
     "LLMJudge",
     "Metric",
     "MetricResult",

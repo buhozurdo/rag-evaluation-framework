@@ -8,6 +8,7 @@ from rag_evaluation.llm import (
     AnthropicJudge,
     AsyncLLMJudge,
     CallableJudge,
+    JudgeUsage,
     LLMJudge,
     OpenAIJudge,
 )
@@ -53,6 +54,7 @@ __all__ = [
     "Evaluator",
     "GateResult",
     "GoldenDataset",
+    "JudgeUsage",
     "LLMJudge",
     "Metric",
     "MetricResult",

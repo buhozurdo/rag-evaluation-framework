@@ -36,13 +36,15 @@ def _fake_openai_module() -> ModuleType:
     module = ModuleType("openai")
 
     class OpenAI:
-        def __init__(self) -> None:
+        def __init__(self, **options: Any) -> None:
+            self.options = options
             self.chat = SimpleNamespace(
                 completions=SimpleNamespace(create=lambda **_kw: _openai_response("sync-oa"))
             )
 
     class AsyncOpenAI:
-        def __init__(self) -> None:
+        def __init__(self, **options: Any) -> None:
+            self.options = options
             async def create(**_kw: Any) -> SimpleNamespace:
                 return _openai_response(None)
 
@@ -57,11 +59,13 @@ def _fake_anthropic_module() -> ModuleType:
     module = ModuleType("anthropic")
 
     class Anthropic:
-        def __init__(self) -> None:
+        def __init__(self, **options: Any) -> None:
+            self.options = options
             self.messages = SimpleNamespace(create=lambda **_kw: _anthropic_response("sync-an"))
 
     class AsyncAnthropic:
-        def __init__(self) -> None:
+        def __init__(self, **options: Any) -> None:
+            self.options = options
             async def create(**_kw: Any) -> SimpleNamespace:
                 return _anthropic_response("async-an")
 
@@ -124,6 +128,23 @@ def test_anthropic_judge_lazily_creates_sdk_clients(monkeypatch: pytest.MonkeyPa
 
     async_only = AnthropicJudge(async_client=SimpleNamespace())
     assert async_only.complete("p") == "sync-an"
+
+
+@pytest.mark.parametrize(
+    ("judge_class", "module"),
+    [
+        (OpenAIJudge, ("openai", _fake_openai_module())),
+        (AnthropicJudge, ("anthropic", _fake_anthropic_module())),
+    ],
+)
+def test_judges_configure_the_sdk_clients(
+    judge_class: Any, module: tuple[str, ModuleType], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, *module)
+    judge = judge_class(timeout=30.0, max_retries=5)
+    assert judge._client.options == {"timeout": 30.0, "max_retries": 5}
+    assert judge._get_async_client().options == {"timeout": 30.0, "max_retries": 5}
+    assert judge_class()._client.options == {}
 
 
 def test_anthropic_judge_defaults_to_current_model_without_sampling_params() -> None:

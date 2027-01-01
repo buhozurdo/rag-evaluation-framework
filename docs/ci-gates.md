@@ -53,6 +53,9 @@ rag-regress check evals/report.json --gates evals/gates.toml --baseline evals/ba
 | 1 | At least one gate failed |
 | 2 | The inputs cannot be checked, for example a missing file or a baseline from another dataset version |
 
+A report with cases that failed to evaluate does not pass. `--max-failed-cases 2` allows
+up to two.
+
 The command only reads files. It does not run your RAG system or call the judge.
 
 The same check from Python:

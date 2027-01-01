@@ -6,8 +6,6 @@ import asyncio
 from collections.abc import Coroutine, Iterable
 from typing import Any, TypeVar
 
-from rag_evaluation.llm import AsyncLLMJudge
-
 T = TypeVar("T")
 
 
@@ -26,15 +24,3 @@ async def run_all(coroutines: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
     else:
         return [task.result() for task in tasks]
     raise failure
-
-
-class LimitedJudge:
-    """Judge wrapper that holds a slot of ``limit`` during each call."""
-
-    def __init__(self, judge: AsyncLLMJudge, limit: asyncio.Semaphore) -> None:
-        self._judge = judge
-        self._limit = limit
-
-    async def acomplete(self, prompt: str) -> str:
-        async with self._limit:
-            return await self._judge.acomplete(prompt)

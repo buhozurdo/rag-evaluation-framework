@@ -22,8 +22,8 @@ NonNegativeNumber = Annotated[FiniteNumber, Field(ge=0.0)]
 UnitNumber = Annotated[FiniteNumber, Field(ge=0.0, le=1.0)]
 
 
-def positive_int(value: Any, name: str) -> int:
-    """Return ``value`` as an ``int``, or raise ``ValueError`` if it is not 1 or more.
+def whole_number(value: Any, name: str, *, minimum: int) -> int:
+    """Return ``value`` as an ``int``, or raise ``ValueError`` if it is below ``minimum``.
 
     Booleans and fractions are rejected. Integer types from other libraries are accepted.
     """
@@ -31,9 +31,15 @@ def positive_int(value: Any, name: str) -> int:
         number = None if isinstance(value, bool) else operator.index(value)
     except TypeError:
         number = None
-    if number is None or number <= 0:
-        raise ValueError(f"{name} must be a positive integer, got {value!r}.")
+    if number is None or number < minimum:
+        expected = "a positive integer" if minimum == 1 else f"an integer >= {minimum}"
+        raise ValueError(f"{name} must be {expected}, got {value!r}.")
     return number
+
+
+def positive_int(value: Any, name: str) -> int:
+    """Return ``value`` as an ``int`` of 1 or more, or raise ``ValueError``."""
+    return whole_number(value, name, minimum=1)
 
 
 def non_negative_number(value: Any, name: str) -> float:

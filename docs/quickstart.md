@@ -92,11 +92,30 @@ while it runs, so use an async one to gain speed.
 The report keeps the order of the dataset. If a case fails, the cases still running are
 cancelled and the error is raised.
 
-## 4. Save the report
+## 4. Handle failures
+
+By default, the first error stops the run. For long runs with a real judge, use:
+
+```python
+evaluator = Evaluator(judge=AnthropicJudge(timeout=30), judge_retries=2)
+report = evaluator.evaluate(dataset, pipeline, continue_on_error=True)
+print(report.failed_case_ids)
+```
+
+- `timeout` and `max_retries` on `OpenAIJudge` and `AnthropicJudge` configure the
+  provider's SDK, which already retries rate limits and network errors.
+- `judge_retries` repeats the whole metric, so it also covers a reply that is not valid
+  JSON.
+- `continue_on_error` records the error of a failed case and goes on. That case has no
+  scores and is left out of the averages, so [gates](ci-gates.md) fail on a report with
+  failed cases unless you allow some.
+
+## 5. Save the report
 
 ```python
 report.to_json("report.json")
 ```
 
 The report holds the averages in `summary`, and the scores and the judge's reasons for
-each case in `cases`. Next, [fail a pull request when quality drops](ci-gates.md).
+each case in `cases`. `metadata` has the average, p50 and p95 latency, the number of judge
+calls and, for the built-in judges, the tokens they used. Next, [fail a pull request when quality drops](ci-gates.md).

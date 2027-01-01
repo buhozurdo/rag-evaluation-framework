@@ -26,6 +26,17 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
 - Runnable custom metrics example.
 - Runnable LangGraph and `ai-rag-common-framework` examples. CI runs them against the
   latest release of each package.
+- `evaluate` and `aevaluate` accept `continue_on_error=True`. A case that raises is
+  recorded in the new `CaseEvaluation.error` and listed in
+  `EvaluationReport.failed_case_ids`, and the run goes on.
+- `evaluate_gates(max_failed_cases=...)` and `rag-regress check --max-failed-cases`.
+  The default is 0, so a report with failed cases does not pass by accident.
+- `Evaluator(judge_retries=...)` repeats a judge metric after a provider error or a
+  reply that cannot be parsed, with growing waits.
+- `OpenAIJudge` and `AnthropicJudge` accept `timeout` and `max_retries` for the SDK
+  client. `OpenAIJudge(temperature=None)` leaves the parameter out.
+- Report metadata: `p50_latency_ms`, `p95_latency_ms`, `judge_calls`, and
+  `judge_input_tokens` and `judge_output_tokens` for judges that expose `JudgeUsage`.
 - Python 3.14 is tested in CI and listed as supported.
 
 ### Changed
@@ -47,6 +58,8 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   provider allows more parallel calls.
 - A pipeline that returns something other than a `RAGResponse` raises a `TypeError`
   that says so, and `evaluate` says to use `aevaluate` when the pipeline is async.
+- `evaluate` scores each case right after its pipeline call, as `aevaluate` does. It
+  used to run the pipeline for every case first.
 
 ### Fixed
 
