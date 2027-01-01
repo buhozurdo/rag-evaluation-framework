@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from typing import Any
 from uuid import uuid4
 
+from rag_evaluation._concurrency import LimitedJudge, run_all
 from rag_evaluation._validation import positive_int
 from rag_evaluation.extensions import (
     AsyncMetric,
@@ -121,7 +122,18 @@ class Evaluator:
         metadata: dict[str, Any] | None = None,
         max_concurrency: int = 10,
     ) -> EvaluationReport:
-        """Asynchronously evaluate a sync/async pipeline or responses with bounded concurrency."""
+        """Evaluate ``dataset`` with a sync or async pipeline, or pre-collected responses.
+
+        ``max_concurrency`` limits two things separately: how many cases are in progress
+        at once, which includes their pipeline call, and how many judge or custom metric
+        calls run at once across all cases. A synchronous judge or metric runs in a worker
+        thread. A synchronous pipeline runs in the event loop and blocks it.
+
+        Cases appear in the report in dataset order, whatever order they finish in. If a
+        case fails or the call is cancelled, the remaining work is cancelled and awaited
+        before the exception propagates. Worker threads cannot be interrupted: a
+        synchronous call that already started finishes in the background.
+        """
         max_concurrency = positive_int(max_concurrency, "max_concurrency")
 
         precollected = (
@@ -129,36 +141,33 @@ class Evaluator:
             if isinstance(responses_or_pipeline, Sequence)
             else None
         )
-        semaphore = asyncio.Semaphore(max_concurrency)
+        case_slots = asyncio.Semaphore(max_concurrency)
+        call_slots = asyncio.Semaphore(max_concurrency)
 
         async def _evaluate_case(case: DatasetCase) -> CaseEvaluation:
-            async with semaphore:
+            async with case_slots:
                 if precollected is not None:
                     response = precollected[case.id]
                 else:
                     assert not isinstance(responses_or_pipeline, Sequence)
-                    raw_response = responses_or_pipeline(case)
-                    if isinstance(raw_response, RAGResponse):
-                        response = raw_response
-                    else:
-                        response = await raw_response
-                    if response.case_id != case.id:
-                        raise ValueError(
-                            f"Pipeline returned case_id '{response.case_id}', "
-                            f"expected '{case.id}'."
-                        )
+                    raw = responses_or_pipeline(case)
+                    if isinstance(raw, Awaitable):
+                        raw = await raw
+                    response = self._check_response(case, raw)
 
                 metrics, details = self._score_retrieval(case, response)
                 if self.judge is not None:
-                    generation = await self._ascore_generation(case, response, self.judge)
+                    generation = await self._ascore_generation(
+                        case, response, self.judge, call_slots
+                    )
                     self._record_generation_metrics(metrics, details, generation)
-                custom = await self._ascore_custom(case, response)
+                custom = await self._ascore_custom(case, response, call_slots)
                 self._record_generation_metrics(metrics, details, custom)
                 if response.latency_ms is not None:
                     details["latency_ms"] = response.latency_ms
                 return CaseEvaluation(case_id=case.id, metrics=metrics, details=details)
 
-        case_results = list(await asyncio.gather(*(_evaluate_case(c) for c in dataset.cases)))
+        case_results = await run_all(_evaluate_case(case) for case in dataset.cases)
         return self._build_report(dataset, case_results, run_id=run_id, metadata=metadata)
 
     def _score_retrieval(
@@ -202,16 +211,17 @@ class Evaluator:
         return results
 
     async def _ascore_custom(
-        self, case: DatasetCase, response: RAGResponse
+        self, case: DatasetCase, response: RAGResponse, call_slots: asyncio.Semaphore
     ) -> dict[str, MetricResult]:
         async def _run(metric: Metric | AsyncMetric) -> MetricResult | None:
-            if has_async(metric):
-                raw = await metric.ascore(case, response)  # type: ignore[union-attr]
-            else:
-                raw = await asyncio.to_thread(metric.score, case, response)  # type: ignore[union-attr]
+            async with call_slots:
+                if has_async(metric):
+                    raw = await metric.ascore(case, response)  # type: ignore[union-attr]
+                else:
+                    raw = await asyncio.to_thread(metric.score, case, response)  # type: ignore[union-attr]
             return normalize_result(metric.name, raw)
 
-        scored = await asyncio.gather(*(_run(m) for m in self.metrics))
+        scored = await run_all(_run(m) for m in self.metrics)
         return {m.name: r for m, r in zip(self.metrics, scored, strict=True) if r is not None}
 
     def _reference_answer(self, case: DatasetCase) -> str | None:
@@ -242,11 +252,15 @@ class Evaluator:
         case: DatasetCase,
         response: RAGResponse,
         judge: LLMJudge | AsyncLLMJudge,
+        call_slots: asyncio.Semaphore,
     ) -> dict[str, MetricResult]:
         if not isinstance(judge, AsyncLLMJudge):
-            return await asyncio.to_thread(self._score_generation, case, response, judge)
+            # The thread makes its judge calls one after another, so it takes one slot.
+            async with call_slots:
+                return await asyncio.to_thread(self._score_generation, case, response, judge)
 
-        jobs: dict[str, Awaitable[MetricResult]] = {
+        judge = LimitedJudge(judge, call_slots)
+        jobs: dict[str, Coroutine[Any, Any, MetricResult]] = {
             "faithfulness": afaithfulness(response.answer, response.contexts, judge),
             "answer_relevancy": aanswer_relevancy(case.query, response.answer, judge),
         }
@@ -259,7 +273,7 @@ class Evaluator:
                 case.query, response.contexts, reference, judge
             )
             jobs["context_recall"] = acontext_recall(response.contexts, reference, judge)
-        scored = await asyncio.gather(*jobs.values())
+        scored = await run_all(jobs.values())
         return dict(zip(jobs, scored, strict=True))
 
     @staticmethod
@@ -318,13 +332,26 @@ class Evaluator:
 
         resolved: dict[str, RAGResponse] = {}
         for case in dataset.cases:
-            response = responses_or_pipeline(case)
-            if response.case_id != case.id:
-                raise ValueError(
-                    f"Pipeline returned case_id '{response.case_id}', expected '{case.id}'."
-                )
-            resolved[case.id] = response
+            resolved[case.id] = cls._check_response(case, responses_or_pipeline(case))
         return resolved
+
+    @staticmethod
+    def _check_response(case: DatasetCase, response: object) -> RAGResponse:
+        if isinstance(response, Awaitable):
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
+            raise TypeError("The pipeline is asynchronous; use aevaluate().")
+        if not isinstance(response, RAGResponse):
+            raise TypeError(
+                f"Pipeline returned {type(response).__name__} for case '{case.id}', expected a "
+                "RAGResponse. StateAdapter can convert other objects."
+            )
+        if response.case_id != case.id:
+            raise ValueError(
+                f"Pipeline returned case_id '{response.case_id}', expected '{case.id}'."
+            )
+        return response
 
     @staticmethod
     def _index_responses(

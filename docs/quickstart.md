@@ -83,8 +83,14 @@ import asyncio
 report = asyncio.run(evaluator.aevaluate(dataset, pipeline, max_concurrency=5))
 ```
 
+`max_concurrency` limits how many cases are in progress at once and, separately, how many
+judge and custom metric calls run at once. Set it below your provider's rate limit.
+
 `aevaluate` accepts sync and async pipelines. A sync pipeline blocks the event loop
 while it runs, so use an async one to gain speed.
+
+The report keeps the order of the dataset. If a case fails, the cases still running are
+cancelled and the error is raised.
 
 ## 4. Save the report
 
