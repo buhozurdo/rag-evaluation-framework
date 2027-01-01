@@ -138,8 +138,10 @@ def test_quality_gate_and_evaluator_validation() -> None:
     with pytest.raises(ValueError, match="must define min_score or max_regression"):
         QualityGate(metric="mrr")
 
-    with pytest.raises(ValueError, match="positive integers"):
+    with pytest.raises(ValueError, match="positive integer"):
         Evaluator(k_values=(0,))
+    with pytest.raises(ValueError, match="at least one"):
+        Evaluator(k_values=())
 
     dataset = _sample_dataset()
     with pytest.raises(ValueError, match="expected 'q1'"):
@@ -410,7 +412,8 @@ def test_baseline_from_another_dataset_or_version_is_rejected(
 @pytest.mark.parametrize("score", [float("nan"), float("inf")])
 @pytest.mark.parametrize("broken", ["current", "baseline"])
 def test_non_finite_scores_are_rejected(score: float, broken: str) -> None:
-    reports = {"current": _report(0.9), "baseline": _report(0.9), broken: _report(score)}
+    reports = {"current": _report(0.9), "baseline": _report(0.9)}
+    reports[broken].summary["mrr"] = score  # Assigning after creation skips validation.
     gate = QualityGate(metric="mrr", min_score=0.8, max_regression=0.05)
     with pytest.raises(ValueError, match=f"'mrr' in the {broken} report is not a finite"):
         evaluate_gates(reports["current"], [gate], baseline=reports["baseline"])

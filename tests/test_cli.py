@@ -144,7 +144,7 @@ def test_exit_2_when_a_score_is_not_a_number(
     )
     gates = _save_gates(tmp_path, "[gates]\nmrr = { min_score = 0.8 }\n")
     assert main(["check", str(report), "--gates", gates]) == 2
-    assert "not a finite number" in capsys.readouterr().err
+    assert "summary.mrr: Input should be a finite number" in capsys.readouterr().err
 
 
 def test_exit_2_when_gates_file_is_nested_too_deeply(

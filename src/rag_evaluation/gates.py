@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, Field, model_validator
 
+from rag_evaluation._validation import UnitNumber
 from rag_evaluation.models import EvaluationReport
 
 _TOLERANCE = 1e-9
@@ -17,8 +18,8 @@ class QualityGate(BaseModel):
     """Threshold and regression policy for a single evaluation metric."""
 
     metric: str = Field(min_length=1)
-    min_score: float | None = Field(default=None, ge=0.0, le=1.0)
-    max_regression: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_score: UnitNumber | None = None
+    max_regression: UnitNumber | None = None
 
     @model_validator(mode="after")
     def _require_at_least_one_check(self) -> QualityGate:

@@ -28,7 +28,7 @@ def test_golden_dataset_rejects_duplicate_case_ids() -> None:
 
 
 def test_dataset_case_rejects_negative_relevance_score() -> None:
-    with pytest.raises(ValueError, match="must be >= 0"):
+    with pytest.raises(ValueError, match="doc-1"):
         DatasetCase(id="c1", query="Query?", relevance_scores={"doc-1": -0.5})
 
 

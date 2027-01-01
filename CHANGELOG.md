@@ -35,6 +35,12 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   **Upgrade note:** rebuild the baseline whenever you change the dataset name or
   version.
 
+- **Breaking:** invalid numbers are rejected where they enter. Scores, report
+  averages, relevance, latency and gate limits no longer accept NaN, infinity or
+  booleans. `k`, `k_values` and `max_concurrency` only accept integers of 1 or more,
+  so `k=2.5` or `k=True` raise `ValueError`. **Upgrade note:** a saved report that
+  holds such a value no longer loads; rebuild it.
+
 ### Fixed
 
 - README links work on PyPI.
