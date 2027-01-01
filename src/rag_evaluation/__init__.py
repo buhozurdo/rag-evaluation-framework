@@ -1,6 +1,7 @@
 """RAG Evaluation Framework public API."""
 
 from rag_evaluation.adapters import StateAdapter
+from rag_evaluation.agreement import JudgeAgreement, judge_agreement
 from rag_evaluation.comparison import RunComparison, compare_reports
 from rag_evaluation.evaluator import Evaluator
 from rag_evaluation.extensions import AsyncMetric, CallableMetric, Metric
@@ -55,6 +56,7 @@ __all__ = [
     "Evaluator",
     "GateResult",
     "GoldenDataset",
+    "JudgeAgreement",
     "JudgeUsage",
     "LLMJudge",
     "Metric",
@@ -79,6 +81,7 @@ __all__ = [
     "context_recall",
     "evaluate_gates",
     "faithfulness",
+    "judge_agreement",
     "mrr",
     "ndcg_at_k",
     "precision_at_k",

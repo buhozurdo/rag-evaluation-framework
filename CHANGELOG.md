@@ -46,6 +46,9 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   example two chunk sizes or two models, as a Markdown table or JSON.
 - `RegressionReport.to_markdown` and `rag-regress check --format markdown|json`. The
   Markdown output fits a GitHub Actions job summary.
+- `judge_agreement` compares a judge metric with human labels: agreement, Cohen's kappa,
+  bias, and the cases where they differ. See the
+  [judge validation guide](docs/judge-validation.md).
 - Python 3.14 is tested in CI and listed as supported.
 
 ### Changed
