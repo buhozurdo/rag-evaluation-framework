@@ -37,7 +37,7 @@ jobs:
 
       - name: Lint and type-check
         run: |
-          ruff check src tests examples integration_tests
+          ruff check src tests examples integration_tests scripts
           mypy src
 
       - name: Run tests
@@ -84,3 +84,29 @@ jobs:
 
       - name: Run end-to-end tests
         run: python -m pytest integration_tests
+
+  package:
+    name: Built package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Build and check the metadata
+        run: |
+          pip install "build>=1.2" "twine>=6.0"
+          python -m build
+          twine check --strict dist/*
+
+      - name: Use the wheel and the sdist as a new user would
+        run: |
+          for dist in dist/*.whl dist/*.tar.gz; do
+            python -m venv --clear "$RUNNER_TEMP/user"
+            "$RUNNER_TEMP/user/bin/pip" install --quiet "$dist"
+            "$RUNNER_TEMP/user/bin/python" scripts/smoke_test.py
+          done
