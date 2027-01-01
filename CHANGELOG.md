@@ -41,8 +41,17 @@ a minor release (0.x.0) may contain breaking changes; they are listed under
   so `k=2.5` or `k=True` raise `ValueError`. **Upgrade note:** a saved report that
   holds such a value no longer loads; rebuild it.
 
+- `aevaluate(max_concurrency=...)` now also limits judge and custom metric calls
+  across all cases. It only limited cases before, so the default of 10 could send 50
+  judge calls at once. **Upgrade note:** raise it if a run becomes slower and your
+  provider allows more parallel calls.
+- A pipeline that returns something other than a `RAGResponse` raises a `TypeError`
+  that says so, and `evaluate` says to use `aevaluate` when the pipeline is async.
+
 ### Fixed
 
+- When a case fails in `aevaluate`, or the call is cancelled, the other cases are
+  cancelled and awaited. They used to keep calling the pipeline and the judge.
 - README links work on PyPI.
 - Quality gates no longer fail because of floating-point rounding when a score
   drops by exactly `max_regression` (for example 0.90 to 0.85 with an allowed drop
