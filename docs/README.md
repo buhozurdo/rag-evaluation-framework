@@ -15,4 +15,5 @@ Integrations:
 Going further:
 
 - [Custom metrics](custom-metrics.md)
+- [Compatibility](compatibility.md)
 - [Checking the judge against people](judge-validation.md)

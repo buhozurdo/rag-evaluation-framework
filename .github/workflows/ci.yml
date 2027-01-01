@@ -4,18 +4,25 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays, to notice new releases of our dependencies that break us
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: Test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: Test (Python ${{ matrix.python-version }}${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+        include:
+          - { os: windows-latest, python-version: "3.11" }
+          - { os: windows-latest, python-version: "3.14" }
+          - { os: macos-latest, python-version: "3.14" }
 
     steps:
       - name: Checkout
@@ -44,7 +51,7 @@ jobs:
         run: python -m pytest tests/ --cov=rag_evaluation --cov-branch --cov-report=xml --junitxml=junit.xml
 
       - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.11'
+        if: matrix.python-version == '3.11' && matrix.os == 'ubuntu-latest'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v5.4.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -52,7 +59,7 @@ jobs:
           files: coverage.xml
 
       - name: Upload test results to Codecov
-        if: matrix.python-version == '3.11' && !cancelled()
+        if: matrix.python-version == '3.11' && matrix.os == 'ubuntu-latest' && !cancelled()
         uses: codecov/test-results-action@0fa95f0e1eeaafde2c782583b36b28ad0d8c77d3 # v1.4.2
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -83,7 +90,7 @@ jobs:
           pip check
 
       - name: Run end-to-end tests
-        run: python -m pytest integration_tests
+        run: python -m pytest integration_tests/test_langgraph.py integration_tests/test_ai_rag_common_framework.py
 
   package:
     name: Built package
@@ -110,3 +117,33 @@ jobs:
             "$RUNNER_TEMP/user/bin/pip" install --quiet "$dist"
             "$RUNNER_TEMP/user/bin/python" scripts/smoke_test.py
           done
+
+  dependency-limits:
+    name: ${{ matrix.extra }} extra, ${{ matrix.resolution }} versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        extra: [yaml, openai, anthropic]
+        resolution: [lowest-direct, highest]
+        include:
+          - { extra: yaml, tests: tests }
+          - { extra: openai, tests: integration_tests/test_openai_sdk.py }
+          - { extra: anthropic, tests: integration_tests/test_anthropic_sdk.py }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Install only this extra
+        run: |
+          pip install uv
+          uv pip install --system --resolution ${{ matrix.resolution }} -e ".[${{ matrix.extra }}]" "pytest>=8.0"
+
+      - name: Test
+        run: python -m pytest ${{ matrix.tests }}
