@@ -21,7 +21,7 @@ CI runs these on Python 3.11, 3.12, 3.13 and 3.14. Please run them before openin
 pull request:
 
 ```bash
-ruff check src tests examples integration_tests
+ruff check src tests examples integration_tests scripts
 mypy src
 python -m pytest tests/ --cov=rag_evaluation --cov-branch
 ```
